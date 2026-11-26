@@ -1,11 +1,46 @@
 import { requireAuthentication, requireCsrf, requireInstructor } from "../auth";
 import { Router, type Response } from "express";
 import { prisma } from "../db";
+import { authoringBookConfig } from "../services/book-builder";
+import { instBookFullInclude } from "../course_creation/types";
 import { getCompileConfig } from "../course_creation/config";
 import { BookConfigError, importBookConfig } from "../services/import-book-config";
 import { Simple2FullError } from "../course_creation/compile-config";
 
 export const instBooksRouter = Router();
+
+// Read-only authoring endpoints; saving uses the existing import API.
+instBooksRouter.get("/book-builder/catalog", requireAuthentication, requireInstructor, async (req, res) => {
+  const lang = req.query.lang ?? "en";
+  if (typeof lang !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,15}$/.test(lang) || Object.keys(req.query).some(key => key !== "lang")) {
+    res.status(400).json({ error: "Invalid book language." }); return;
+  }
+  try {
+    const url = new URL("/api/book-catalog/", getCompileConfig().openDsaInternalUrl);
+    url.searchParams.set("lang", lang);
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) { res.status(response.status === 400 ? 400 : 503).json({ error: response.status === 400 ? "Unknown book language." : "The OpenDSA module catalog is unavailable." }); return; }
+    const data = await response.json() as { languages?: unknown; modules?: unknown };
+    if (!Array.isArray(data?.languages) || !Array.isArray(data?.modules)) throw new Error("Invalid catalog.");
+    res.json({ data });
+  } catch { res.status(503).json({ error: "The OpenDSA module catalog is unavailable. Check the content service." }); }
+});
+instBooksRouter.get("/book-builder/books", requireAuthentication, requireInstructor, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const data = await prisma.instBooks.findMany({ where: { user_id: req.user!.id }, orderBy: [{ title: "asc" }, { id: "asc" }],
+    select: { id: true, title: true, template: true, created_at: true, course_offering: { select: { label: true } } } });
+  res.json({ data });
+});
+instBooksRouter.get("/book-builder/books/:id/config", requireAuthentication, requireInstructor, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!/^[1-9]\d*$/.test(String(req.params.id)) || Number(req.params.id) > 2147483647) {
+    res.status(400).json({ error: "Invalid book ID." }); return;
+  }
+  const book = await prisma.instBooks.findFirst({ where: { id: Number(req.params.id),
+    ...(req.user!.global_role.can_manage_all_courses ? {} : { user_id: req.user!.id }) }, include: instBookFullInclude });
+  if (!book) { res.status(404).json({ error: "Book not found." }); return; }
+  res.json({ data: authoringBookConfig(book) });
+});
 
 function sendImportError(res: Response, error: unknown) {
   if (error instanceof BookConfigError || error instanceof Simple2FullError) {

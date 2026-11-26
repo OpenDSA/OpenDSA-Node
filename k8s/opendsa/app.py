@@ -5,6 +5,7 @@ import os
 import logging
 from tools.compress_output import compress_lines
 from argparse import ArgumentParser
+from book_catalog import catalog
 
 app = Flask(__name__)
 
@@ -64,6 +65,16 @@ def run_command(cmd: str):
     resp['stdout_compressed'] = compress_lines(proc.stdout)
     resp['stderr_compressed'] = compress_lines(proc.stderr)
     return resp
+
+
+@app.route('/api/book-catalog/', methods=['GET'])
+def book_catalog():
+    try:
+        return jsonify(catalog(os.path.join(os.getcwd(), 'RST'), request.args.get('lang', 'en')))
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except OSError:
+        return jsonify({"error": "OpenDSA module catalog is unavailable."}), 503
 
 
 @app.route('/api/configure/', methods=['POST'])

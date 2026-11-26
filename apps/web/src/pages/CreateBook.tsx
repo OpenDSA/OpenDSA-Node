@@ -1,10 +1,201 @@
-function CreateBook() {
-  return (
-    <div>
-      <h1>Create Book</h1>
-      <p>This feature is currently under development.</p>
-    </div>
-  );
-}
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { Link } from "react-router-dom";
+import { apiFetch } from "../auth/api";
+import { authFetch } from "../auth/Auth";
+import { chapterName, emptyDraft, exportDraft, loadDraft, moveModule, type BookDraft, type CatalogModule } from "../book-builder/model";
+import "./book-builder.css";
 
-export default CreateBook;
+type SavedBook = { id: number; title: string; course_offering: { label: string } | null };
+type DragItem = { type: "module"; path: string; from: string | null } | { type: "chapter"; id: string };
+const mime = "application/x-opendsa-book-item";
+export default function CreateBook() {
+  const [draft, setDraft] = useState<BookDraft>(emptyDraft);
+  const [books, setBooks] = useState<SavedBook[]>([]);
+  const [bookId, setBookId] = useState("");
+  const [configFile, setConfigFile] = useState<File | null>(null);
+  const [catalog, setCatalog] = useState<CatalogModule[]>([]);
+  const [languages, setLanguages] = useState<string[]>(["en"]);
+  const [search, setSearch] = useState("");
+  const [destination, setDestination] = useState("");
+  const [newChapter, setNewChapter] = useState("");
+  const [error, setError] = useState("");
+  const [catalogError, setCatalogError] = useState("");
+  const [booksError, setBooksError] = useState("");
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [savedId, setSavedId] = useState<number | null>(null);
+  const inFlight = useRef(false);
+  const lang = typeof draft.options.lang === "string" ? draft.options.lang : "en";
+  useEffect(() => {
+    const controller = new AbortController();
+    setCatalogLoading(true); setCatalogError(""); setCatalog([]);
+    apiFetch(`/api/book-builder/catalog?lang=${encodeURIComponent(lang)}`, { signal: controller.signal }).then(async response => {
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Unable to load modules.");
+      if (!controller.signal.aborted) { setCatalog(body.data.modules); setLanguages(body.data.languages); }
+    }).catch(error => { if (!controller.signal.aborted) setCatalogError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setCatalogLoading(false); });
+    return () => controller.abort();
+  }, [lang]);
+  async function loadBooks(signal?: AbortSignal) {
+    try {
+      const response = await apiFetch("/api/book-builder/books", { signal });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Unable to load saved books.");
+      if (!signal?.aborted) { setBooks(body.data); setBooksError(""); }
+    } catch (error) { if (!signal?.aborted) setBooksError(error instanceof Error ? error.message : "Unable to load saved books."); }
+  }
+  useEffect(() => { const controller = new AbortController(); loadBooks(controller.signal); return () => controller.abort(); }, []);
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  function change(action: (draft: BookDraft) => BookDraft) {
+    if (busy) return;
+    try { setDraft(action(draft)); setDirty(true); setSavedId(null); setError(""); }
+    catch (error) { setError(error instanceof Error ? error.message : "Unable to change the book."); }
+  }
+  function option(key: string, value: string) { change(old => ({ ...old, options: { ...old.options, [key]: value } })); }
+  function replace(input: unknown) {
+    const loaded = loadDraft(input);
+    setDraft(loaded); setDestination(loaded.chapters[0]?.id ?? ""); setDirty(false); setSavedId(null); setError("");
+  }
+  async function load(source: "saved" | "file", file?: File) {
+    if (inFlight.current || (dirty && !window.confirm("Discard unsaved changes and load this configuration?"))) return;
+    inFlight.current = true; setBusy(true); setError("");
+    try {
+      if (source === "file") {
+        if (!file) return;
+        if (file.size > 10 * 1024 * 1024) throw new Error("Choose a JSON file smaller than 10 MB.");
+        let json: unknown;
+        try { json = JSON.parse(await file.text()); } catch { throw new Error("The selected file is not valid JSON."); }
+        replace(json);
+      } else {
+        if (!bookId) return;
+        const response = await apiFetch(`/api/book-builder/books/${bookId}/config`);
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Unable to load the book.");
+        replace(body.data);
+      }
+    } catch (error) { setError(error instanceof Error ? error.message : "Unable to load configuration."); }
+    finally { inFlight.current = false; setBusy(false); }
+  }
+  async function save() {
+    if (inFlight.current) return;
+    inFlight.current = true; setBusy(true); setError("");
+    try {
+      const config = exportDraft(draft);
+      if (!window.confirm(`Save '${config.title}' as a new book configuration?`)) return;
+      const body = JSON.stringify({ config });
+      if (new Blob([body]).size > 10 * 1024 * 1024) throw new Error("The configuration exceeds the 10 MB request limit.");
+      const response = await authFetch("/api/inst_books/import", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || "Unable to save the configuration.");
+      setSavedId(result.data.instBookId); setDirty(false);
+      if (result.data.warnings?.trim()) setError(`Saved with warnings: ${result.data.warnings}`);
+      await loadBooks();
+    } catch (error) { setError(error instanceof Error ? error.message : "Unable to save configuration."); }
+    finally { inFlight.current = false; setBusy(false); }
+  }
+  function download() {
+    try {
+      const config = exportDraft(draft);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2) + "\n"], { type: "application/json" }));
+      const anchor = document.createElement("a"); anchor.href = url;
+      anchor.download = `${config.title.replace(/[^A-Za-z0-9_-]+/g, "_") || "book"}.json`; anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000); setError("");
+    } catch (error) { setError(error instanceof Error ? error.message : "Unable to download configuration."); }
+  }
+  function addChapter() {
+    const id = crypto.randomUUID();
+    try {
+      const name = chapterName(newChapter, draft.chapters);
+      change(old => ({ ...old, chapters: [...old.chapters, { id, name, modules: [] }] }));
+      setNewChapter(""); setDestination(id);
+    } catch (error) { setError(error instanceof Error ? error.message : "Invalid chapter name."); }
+  }
+  function startDrag(event: DragEvent, item: DragItem) {
+    event.stopPropagation(); event.dataTransfer.setData(mime, JSON.stringify(item)); event.dataTransfer.effectAllowed = "move";
+  }
+  function drop(event: DragEvent, chapterId: string, beforePath?: string) {
+    event.preventDefault(); event.stopPropagation(); if (busy) return;
+    try {
+      const item = JSON.parse(event.dataTransfer.getData(mime)) as DragItem;
+      if (item.type === "chapter") {
+        if (beforePath || item.id === chapterId) return;
+        change(old => {
+          const source = old.chapters.find(chapter => chapter.id === item.id);
+          if (!source) return old;
+          const chapters = old.chapters.filter(chapter => chapter.id !== item.id);
+          chapters.splice(chapters.findIndex(chapter => chapter.id === chapterId), 0, source);
+          return { ...old, chapters };
+        });
+      } else if (item.type === "module" && (item.from || catalog.some(module => module.path === item.path))) {
+        change(old => moveModule(old, item.path, item.from, chapterId, beforePath)); setDestination(chapterId);
+      }
+    } catch { setError("Drag a module or chapter from this book builder."); }
+  }
+  function moveChapter(id: string, offset: number) {
+    change(old => { const chapters = [...old.chapters], index = chapters.findIndex(chapter => chapter.id === id), next = index + offset;
+      if (index < 0 || next < 0 || next >= chapters.length) return old;
+      [chapters[index], chapters[next]] = [chapters[next], chapters[index]]; return { ...old, chapters }; });
+  }
+  const used = new Set(draft.chapters.flatMap(chapter => chapter.modules.map(module => module.path.split("/").at(-1))));
+  const target = draft.chapters.some(chapter => chapter.id === destination) ? destination : draft.chapters[0]?.id ?? "";
+  const filtered = catalog.filter(module => `${module.title} ${module.path}`.toLowerCase().includes(search.toLowerCase()));
+  return <div className="book-builder" aria-busy={busy}>
+    <h1>Create Book</h1>
+    <p>Instructions/documentation for this interface can be found <a href="https://opendsa.readthedocs.io/en/latest/Configuration.html#book-configuration-gui" target="_blank" rel="noreferrer">here</a>.</p>
+    {error && <p role="alert" className="builder-error">{error}</p>}
+    {savedId && <p role="status" className="builder-success">Book configuration #{savedId} saved. Use it in <Link to="/textbooks/new">Create Textbook</Link> or <Link to="/courses/new">Create Course Offering</Link>.</p>}
+    {busy && <p role="status">Loading or saving configuration…</p>}
+    <fieldset disabled={busy} className="builder-load"><legend>Load Existing Configuration (Optional)</legend>
+      <label htmlFor="saved-book">Select Your Configuration</label><select id="saved-book" value={bookId} onChange={event => setBookId(event.target.value)}><option value="">Select a book</option>
+        {books.map(book => <option key={book.id} value={book.id}>{book.title} (#{book.id}{book.course_offering ? `, ${book.course_offering.label}` : ""})</option>)}</select>
+      <button type="button" disabled={!bookId} onClick={() => load("saved")}>Load</button>
+      <span className="builder-load-or">- OR -</span>
+      <label htmlFor="book-json">Select Configuration File</label><input id="book-json" type="file" accept=".json,application/json" onChange={event => setConfigFile(event.target.files?.[0] ?? null)} />
+      <button type="button" disabled={!configFile} onClick={() => load("file", configFile ?? undefined)}>Load</button>
+      {booksError && <p role="alert">{booksError}</p>}
+    </fieldset>
+    <fieldset disabled={busy} className="builder-settings"><legend>Book Settings</legend>
+      <label htmlFor="book-title">Title <span aria-hidden="true">*</span></label><input id="book-title" value={String(draft.options.title ?? "")} maxLength={50} required onChange={event => option("title", event.target.value)} />
+      <label htmlFor="book-description">Description <span aria-hidden="true">*</span></label><textarea id="book-description" value={String(draft.options.desc ?? "")} maxLength={255} required onChange={event => option("desc", event.target.value)} />
+      <label htmlFor="book-language">Language <span aria-hidden="true">*</span></label><select id="book-language" value={lang} onChange={event => option("lang", event.target.value)}>
+        {[...new Set([lang, ...languages])].map(language => <option key={language} value={language}>{{ en: "English", fi: "Suomi", pt: "Português" }[language] ?? language}</option>)}</select>
+    </fieldset>
+    <h2>Book Content</h2><p>Drag modules into a chapter. Drag an included module before another module or onto a chapter to move it. Drag chapter headings to reorder chapters.</p>
+    <div className="builder-panes"><section aria-labelledby="included-heading" className="builder-pane"><h3 id="included-heading">Included Modules</h3>
+      <div className="builder-add-chapter"><label htmlFor="chapter-name">Chapter name</label><input id="chapter-name" value={newChapter} disabled={busy} onChange={event => setNewChapter(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); addChapter(); } }} />
+        <button type="button" disabled={busy} onClick={addChapter}>+ Chapter</button></div>
+      {draft.chapters.length === 0 && <p>Add a chapter, then drag modules into it.</p>}
+      <ol className="builder-chapters">{draft.chapters.map((chapter, chapterIndex) => <li key={chapter.id} className="builder-chapter" onDragOver={event => event.preventDefault()} onDrop={event => drop(event, chapter.id)}>
+        <div className="builder-chapter-heading" draggable={!busy} onDragStart={event => startDrag(event, { type: "chapter", id: chapter.id })}>
+          <strong>{chapter.name}</strong><div className="builder-item-actions">
+            <button type="button" disabled={busy || chapterIndex === 0} aria-label={`Move chapter ${chapter.name} up`} onClick={() => moveChapter(chapter.id, -1)}>↑</button>
+            <button type="button" disabled={busy || chapterIndex === draft.chapters.length - 1} aria-label={`Move chapter ${chapter.name} down`} onClick={() => moveChapter(chapter.id, 1)}>↓</button>
+            <button type="button" disabled={busy} onClick={() => { const name = window.prompt("Chapter name", chapter.name); if (name !== null) change(old => ({ ...old, chapters: old.chapters.map(item => item.id === chapter.id ? { ...item, name: chapterName(name, old.chapters, item.id) } : item) })); }}>Rename</button>
+            <button type="button" disabled={busy} aria-label={`Remove chapter ${chapter.name}`} onClick={() => { if (!chapter.modules.length || window.confirm(`Remove chapter '${chapter.name}' and its selected modules from this draft?`)) change(old => ({ ...old, chapters: old.chapters.filter(item => item.id !== chapter.id) })); }}>Remove</button>
+          </div></div>
+        <ol className="builder-included-modules">{chapter.modules.map((module, index) => <li key={module.path} draggable={!busy} onDragStart={event => startDrag(event, { type: "module", path: module.path, from: chapter.id })}
+          onDragOver={event => event.preventDefault()} onDrop={event => drop(event, chapter.id, module.path)}>
+          <span>{typeof module.config.long_name === "string" ? module.config.long_name : catalog.find(item => item.path === module.path)?.title ?? module.path}<small>{module.path}</small></span>
+          <div className="builder-item-actions"><button type="button" disabled={busy || index === 0} aria-label={`Move ${module.path} up`} onClick={() => change(old => moveModule(old, module.path, chapter.id, chapter.id, chapter.modules[index - 1].path))}>↑</button>
+            <button type="button" disabled={busy || index === chapter.modules.length - 1} aria-label={`Move ${module.path} down`} onClick={() => change(old => moveModule(old, module.path, chapter.id, chapter.id, chapter.modules[index + 2]?.path))}>↓</button>
+            <button type="button" disabled={busy} aria-label={`Remove module ${module.path}`} onClick={() => change(old => ({ ...old, chapters: old.chapters.map(item => item.id === chapter.id ? { ...item, modules: item.modules.filter(entry => entry.path !== module.path) } : item) }))}>Remove</button></div>
+        </li>)}</ol><p className="builder-drop-hint">Drop modules here to append to {chapter.name}.</p>
+      </li>)}</ol>
+    </section><section aria-labelledby="available-heading" className="builder-pane"><h3 id="available-heading">Available Modules</h3>
+      <label htmlFor="module-search">Search modules</label><input id="module-search" type="search" value={search} onChange={event => setSearch(event.target.value)} />
+      <label htmlFor="target-chapter">Add to chapter</label><select id="target-chapter" value={target} onChange={event => setDestination(event.target.value)}><option value="">Select a chapter</option>{draft.chapters.map(chapter => <option key={chapter.id} value={chapter.id}>{chapter.name}</option>)}</select>
+      {catalogLoading && <p role="status">Loading module catalog…</p>}{catalogError && <p role="alert" className="builder-error">{catalogError}</p>}
+      {!catalogLoading && !catalogError && <p>{filtered.length} modules</p>}
+      <ul className="builder-catalog">{filtered.map(module => <li key={module.path} draggable={!busy && !used.has(module.path.split("/").at(-1))} onDragStart={event => startDrag(event, { type: "module", path: module.path, from: null })}>
+        <span>{module.title}<small>{module.path}</small></span><button type="button" disabled={busy || !target || used.has(module.path.split("/").at(-1))} onClick={() => change(old => moveModule(old, module.path, null, target))}>{used.has(module.path.split("/").at(-1)) ? "Included" : "Add"}</button>
+      </li>)}</ul>
+    </section></div>
+    <div className="builder-save-actions"><button type="button" className="primary-button" disabled={busy} onClick={save}>Save New Configuration</button>
+      <button type="button" disabled={busy} onClick={download}>Download Configuration</button></div>
+  </div>;
+}

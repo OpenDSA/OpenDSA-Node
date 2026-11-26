@@ -44,6 +44,8 @@ test("book import API creates, additively updates, and admin-clones a template",
   const sharedDir = await mkdtemp(path.join(os.tmpdir(), "opendsa-import-api-"));
   const previousShared = process.env.OPENDSA_SHARED_DIR;
   const previousSimple = process.env.SIMPLE2FULL_API_LINK;
+  const previousInternal = process.env.OPENDSA_INTERNAL_URL;
+  process.env.OPENDSA_INTERNAL_URL = "http://catalog.test";
   process.env.OPENDSA_SHARED_DIR = sharedDir;
   process.env.SIMPLE2FULL_API_LINK = "http://compiler.test/api/simple2full/";
 
@@ -61,6 +63,9 @@ test("book import API creates, additively updates, and admin-clones a template",
     url: string | URL | Request,
     init?: RequestInit
   ) => {
+    if (String(url).startsWith("http://catalog.test/api/book-catalog/")) {
+      return Response.json({ languages: ["en"], language: "en", modules: [{ path: "ApiTest/Module", title: "API Module", category: "ApiTest" }] });
+    }
     if (String(url) === process.env.SIMPLE2FULL_API_LINK) {
       const form = new URLSearchParams(String(init?.body));
       const outputPath = form.get("output_path")!;
@@ -78,6 +83,7 @@ test("book import API creates, additively updates, and admin-clones a template",
     const instructor = await signInForTest(base);
     const admin = await signInForTest(base, "seed-academic-admin@example.com");
     const student = await signInForTest(base, "seed-alice@example.com");
+    const researcher = await signInForTest(base, "seed-academic-researcher@example.com");
 
     const request = (
       route: string,
@@ -114,6 +120,8 @@ test("book import API creates, additively updates, and admin-clones a template",
 
     const transaction = prisma.$transaction;
     const findUnique = prisma.instBooks.findUnique;
+    const findFirst = prisma.instBooks.findFirst;
+    const findMany = prisma.instBooks.findMany;
     const sentinel = new Error("rollback API import test");
     const before = await prisma.instBooks.count();
 
@@ -124,6 +132,8 @@ test("book import API creates, additively updates, and admin-clones a template",
           async (tx: any) => {
             prisma.$transaction = (async (callback: any) =>
               callback(tx)) as any;
+            prisma.instBooks.findFirst = ((args: any) => tx.instBooks.findFirst(args)) as any;
+            prisma.instBooks.findMany = ((args: any) => tx.instBooks.findMany(args)) as any;
             prisma.instBooks.findUnique = ((args: any) =>
               tx.instBooks.findUnique(args)) as any;
 
@@ -150,6 +160,23 @@ test("book import API creates, additively updates, and admin-clones a template",
             assert.equal(book.course_offering_id, null);
             assert.equal(book.user_id, owner.id);
 
+            assert.equal((await fetch(base + "/api/book-builder/catalog")).status, 401);
+            assert.equal((await fetch(base + "/api/book-builder/catalog", { headers: student })).status, 403);
+            assert.equal((await fetch(base + "/api/book-builder/catalog?lang=../", { headers: instructor })).status, 400);
+            const catalog = await fetch(base + "/api/book-builder/catalog?lang=en", { headers: instructor });
+            assert.equal(catalog.status, 200); assert.equal((await catalog.json()).data.modules[0].path, "ApiTest/Module");
+            const ownBooks = await (await fetch(base + "/api/book-builder/books", { headers: instructor })).json();
+            assert.ok(ownBooks.data.some((item: any) => item.id === bookId));
+            const unrelatedBooks = await (await fetch(base + "/api/book-builder/books", { headers: researcher })).json();
+            assert.ok(!unrelatedBooks.data.some((item: any) => item.id === bookId));
+            const configPath = base + `/api/book-builder/books/${bookId}/config`;
+            assert.equal((await fetch(configPath, { headers: researcher })).status, 404);
+            const authoring = await (await fetch(configPath, { headers: instructor })).json();
+            assert.equal(authoring.data.title, book.title);
+            assert.ok(!("inst_book_id" in authoring.data)); assert.ok(!("LMS_url" in authoring.data));
+            const authoringModule = authoring.data.chapters["API Chapter"]["ApiTest/Module"];
+            assert.ok(!("lms_assignment_id" in authoringModule));
+            assert.ok(!("id" in authoringModule.sections["API Section"].apiPRO));
             const updated = await request(
               `/api/inst_books/${bookId}/import`,
               instructor
@@ -207,6 +234,12 @@ test("book import API creates, additively updates, and admin-clones a template",
             }
             assert.equal((await tx.instChapters.findUniqueOrThrow({ where: { id: chapter.id } })).lms_chapter_id, 123);
             assert.equal((await request("/api/admin/books/2147483647/clone", admin, {})).status, 404);
+            const reusable = await (await fetch(configPath, { headers: instructor })).json();
+            const reusableModule = reusable.data.chapters["API Chapter"]["ApiTest/Module"];
+            assert.ok(!("due_dates" in reusableModule));
+            assert.ok(!("lms_assignment_id" in reusableModule));
+            assert.equal(reusableModule.sections["API Section"].apiPRO.points, 2);
+            assert.equal(reusableModule.sections["API Section"].apiPRO.threshold, .9);
             throw sentinel;
           },
           { timeout: 30000 }
@@ -217,6 +250,8 @@ test("book import API creates, additively updates, and admin-clones a template",
     } finally {
       prisma.$transaction = transaction;
       prisma.instBooks.findUnique = findUnique;
+      prisma.instBooks.findFirst = findFirst;
+      prisma.instBooks.findMany = findMany;
     }
   } finally {
     globalThis.fetch = originalFetch;
@@ -228,6 +263,8 @@ test("book import API creates, additively updates, and admin-clones a template",
     if (previousSimple === undefined) delete process.env.SIMPLE2FULL_API_LINK;
     else process.env.SIMPLE2FULL_API_LINK = previousSimple;
     await rm(sharedDir, { recursive: true, force: true });
+    if (previousInternal === undefined) delete process.env.OPENDSA_INTERNAL_URL;
+    else process.env.OPENDSA_INTERNAL_URL = previousInternal;
     await prisma.$disconnect();
   }
 });

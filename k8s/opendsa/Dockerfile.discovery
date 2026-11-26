@@ -55,5 +55,6 @@ COPY . .
 # locks down served content to what books actually need - see
 # k8s/opendsa/app.py. no push access upstream, so overriding post-COPY
 COPY --from=opendsa-node k8s/opendsa/app.py app.py
+COPY --from=opendsa-node k8s/opendsa/book_catalog.py book_catalog.py
 
 CMD ["make", "help", "webserver"]
