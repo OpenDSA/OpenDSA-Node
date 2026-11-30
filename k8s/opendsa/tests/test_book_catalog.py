@@ -29,3 +29,27 @@ class CatalogTests(unittest.TestCase):
             outside.write_text('Outside')
             (root / 'en' / 'external.rst').symlink_to(outside)
             self.assertEqual(catalog(root)['modules'], [])
+
+
+class ReferenceTests(unittest.TestCase):
+    def test_lists_only_authored_configs_and_reads_a_selected_config(self):
+        import json
+        from book_catalog import reference_configs
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            data = {'title': 'Reference Book', 'chapters': {'Intro': {'Background/IntroDSA': {}}}}
+            (root / 'Book.json').write_text(json.dumps(data))
+            (root / 'Book_generated.json').write_text(json.dumps(data))
+            (root / '.private.json').write_text(json.dumps(data))
+            (root / 'bad.json').write_text('{invalid')
+            (root / 'metadata.json').write_text('{"title":"Not a book"}')
+            (root / 'temp').mkdir()
+            (root / 'temp' / 'draft.json').write_text(json.dumps(data))
+            (root / 'alias.json').symlink_to(root / 'temp' / 'draft.json')
+            self.assertEqual(reference_configs(root), {'configs': [{'name': 'Book.json', 'title': 'Reference Book'}]})
+            self.assertEqual(reference_configs(root, 'Book.json'), data)
+            for name in ['../Book.json', 'temp/draft.json', '.private.json', 'Book_generated.json', 'alias.json']:
+                with self.assertRaises(ValueError):
+                    reference_configs(root, name)
+            with self.assertRaises(FileNotFoundError):
+                reference_configs(root, 'missing.json')

@@ -4,7 +4,11 @@ import { chapterName, exportDraft, loadDraft, moveModule } from "../src/book-bui
 const source = () => ({ title: "Book", desc: "Description", lang: "en", glob_pe_options: { points: 2, required: false }, narration_enabled: false,
   chapters: { Intro: { "Intro/A": { long_name: "A title", sections: { First: { showsection: false, aPRO: { points: 5, required: false, threshold: .8, exer_options: { custom: "kept" } } } } } }, Trees: { "Trees/B": {} } } });
 test("loading and exporting preserves unexposed options and nested settings", () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(exportDraft(loadDraft(source())))), source());
+  const exported = JSON.parse(JSON.stringify(exportDraft(loadDraft(source()))));
+  assert.deepEqual(exported.chapters, source().chapters);
+  assert.equal(exported.glob_pe_options.points, 2);
+  assert.equal(exported.glob_pe_options.required, false);
+  assert.equal(exported.narration_enabled, false);
   assert.equal(loadDraft({ ...source(), lang: undefined }).options.lang, "en");
 });
 test("dragging modules moves settings across chapters and preserves the requested order", () => {
@@ -34,4 +38,32 @@ test("offering identifiers are stripped and null sections normalize to RST defau
   const json = exportDraft(draft);
   assert.ok(!("inst_book_id" in json)); assert.ok(!("LMS_url" in json));
   assert.deepEqual(JSON.parse(JSON.stringify(json.chapters.Intro)), { "Intro/A": {} });
+});
+
+test("global settings retain false, zero, custom options and language priority through JSON", async () => {
+  const { codeLanguages, completeSettings } = await import("../src/book-builder/settings");
+  const input = { ...source(), code_lang: { Python: { ...codeLanguages.Python, custom: true }, Java: codeLanguages.Java },
+    glob_ka_options: { required: false, points: 0, threshold: 7, custom: "kept" },
+    glob_extr_options: { points: 3, "code-workout": { points: 0, frame_width: 800 }, "unknown-tool": { points: 4 } },
+    max_toc_depth: { points: 2 }, include_tree_view: false };
+  const exported = exportDraft(loadDraft(input));
+  assert.deepEqual(Object.keys(exported.code_lang as object), ["Python", "Java"]);
+  assert.equal((exported.code_lang as any).Python.custom, true);
+  assert.deepEqual(exported.glob_ka_options, { required: false, points: 0, threshold: 7, custom: "kept", partial_credit: false });
+  assert.equal(exported.max_toc_depth, 2);
+  assert.equal((exported.glob_extr_options as any)["code-workout"].points, 0);
+  assert.equal((exported.glob_extr_options as any)["code-workout"].frame_width, 800);
+  assert.equal((exported.glob_extr_options as any)["unknown-tool"].points, 4);
+  assert.equal(completeSettings({ code_lang: {} }).code_lang && Object.keys(completeSettings({ code_lang: {} }).code_lang as object).length, 0);
+  assert.deepEqual(exportDraft(loadDraft(JSON.parse(JSON.stringify(exported)))), exported);
+});
+test("global scoring settings reject invalid numbers before saving or downloading", () => {
+  const invalid = [
+    { glob_ka_options: { threshold: 0 } }, { glob_ka_options: { threshold: 2.5 } },
+    { glob_pe_options: { threshold: 1.1 } }, { glob_pe_options: { points: -1 } },
+    { glob_ss_options: { points: "" } }, { glob_ff_options: { points: Infinity } },
+    { glob_extr_options: { points: 1, Tool: { points: -1 } } },
+    { max_toc_depth: 0 }, { max_toc_depth: 1.5 },
+  ];
+  for (const options of invalid) assert.throws(() => exportDraft(loadDraft({ ...source(), ...options })));
 });

@@ -1,6 +1,7 @@
 import { requireAuthentication, requireCsrf, requireInstructor } from "../auth";
 import { Router, type Response } from "express";
 import { prisma } from "../db";
+import { loadModuleTree } from "../services/book-module";
 import { authoringBookConfig } from "../services/book-builder";
 import { instBookFullInclude } from "../course_creation/types";
 import { getCompileConfig } from "../course_creation/config";
@@ -10,6 +11,40 @@ import { Simple2FullError } from "../course_creation/compile-config";
 export const instBooksRouter = Router();
 
 // Read-only authoring endpoints; saving uses the existing import API.
+instBooksRouter.get("/book-builder/references", requireAuthentication, requireInstructor, async (req, res) => {
+  const name = req.query.name;
+  if (Object.keys(req.query).some(key => key !== "name") || name !== undefined &&
+      (typeof name !== "string" || name.length > 255 || !/^[A-Za-z0-9_ .-]+\.json$/.test(name) || name.startsWith(".") || name.includes("_generated"))) {
+    res.status(400).json({ error: "Invalid reference configuration name." }); return;
+  }
+  res.set("Cache-Control", "no-store");
+  try {
+    const url = new URL("/api/book-references/", getCompileConfig().openDsaInternalUrl);
+    if (typeof name === "string") url.searchParams.set("name", name);
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) { res.status([400, 404].includes(response.status) ? response.status : 503).json({ error: "Unable to load reference configuration." }); return; }
+    const data = await response.json();
+    res.json({ data });
+  } catch { res.status(503).json({ error: "Reference configurations are unavailable. Check the content service." }); }
+});
+
+instBooksRouter.get("/book-builder/module", requireAuthentication, requireInstructor, async (req, res) => {
+  const { lang = "en", path } = req.query;
+  if (typeof lang !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,15}$/.test(lang) ||
+      typeof path !== "string" || path.length > 255 || !/^[A-Za-z0-9_ -]+(?:\/[A-Za-z0-9_ -]+)?$/.test(path) ||
+      Object.keys(req.query).some(key => !["lang", "path"].includes(key))) {
+    res.status(400).json({ error: "Invalid module path or language." }); return;
+  }
+  res.set("Cache-Control", "no-store");
+  try { res.json({ data: await loadModuleTree(lang, path, req.user!.id) }); }
+  catch (error) { sendImportError(res, error); }
+});
+
+instBooksRouter.get("/book-builder/settings", requireAuthentication, requireInstructor, async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  const learningTools = await prisma.learningTools.findMany({ select: { name: true }, orderBy: { name: "asc" } });
+  res.json({ data: { learningTools } });
+});
 instBooksRouter.get("/book-builder/catalog", requireAuthentication, requireInstructor, async (req, res) => {
   const lang = req.query.lang ?? "en";
   if (typeof lang !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,15}$/.test(lang) || Object.keys(req.query).some(key => key !== "lang")) {

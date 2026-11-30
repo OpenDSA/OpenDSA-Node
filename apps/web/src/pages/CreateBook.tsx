@@ -4,6 +4,9 @@ import { apiFetch } from "../auth/api";
 import { authFetch } from "../auth/Auth";
 import { chapterName, emptyDraft, exportDraft, loadDraft, moveModule, type BookDraft, type CatalogModule } from "../book-builder/model";
 import "./book-builder.css";
+import BookSettings from "../book-builder/BookSettings";
+import ModuleTree from "../book-builder/ModuleTree";
+import { moduleModified } from "../book-builder/tree";
 
 type SavedBook = { id: number; title: string; course_offering: { label: string } | null };
 type DragItem = { type: "module"; path: string; from: string | null } | { type: "chapter"; id: string };
@@ -12,6 +15,11 @@ export default function CreateBook() {
   const [draft, setDraft] = useState<BookDraft>(emptyDraft);
   const [books, setBooks] = useState<SavedBook[]>([]);
   const [bookId, setBookId] = useState("");
+  const [loadedBookId, setLoadedBookId] = useState<number | null>(null);
+  const [references, setReferences] = useState<{ name: string; title: string }[]>([]);
+  const [reference, setReference] = useState("");
+  const [referenceError, setReferenceError] = useState("");
+  const [savedAction, setSavedAction] = useState("saved");
   const [configFile, setConfigFile] = useState<File | null>(null);
   const [catalog, setCatalog] = useState<CatalogModule[]>([]);
   const [languages, setLanguages] = useState<string[]>(["en"]);
@@ -21,6 +29,9 @@ export default function CreateBook() {
   const [error, setError] = useState("");
   const [catalogError, setCatalogError] = useState("");
   const [booksError, setBooksError] = useState("");
+  const [tools, setTools] = useState<string[]>([]);
+  const [settingsError, setSettingsError] = useState("");
+  const [warnings, setWarnings] = useState("");
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -38,6 +49,24 @@ export default function CreateBook() {
       .finally(() => { if (!controller.signal.aborted) setCatalogLoading(false); });
     return () => controller.abort();
   }, [lang]);
+  useEffect(() => {
+    const controller = new AbortController();
+    apiFetch("/api/book-builder/settings", { signal: controller.signal }).then(async response => {
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Unable to load learning tool settings.");
+      if (!controller.signal.aborted) setTools(body.data.learningTools.map((tool: { name: string }) => tool.name));
+    }).catch(error => { if (!controller.signal.aborted) setSettingsError(error.message); });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    apiFetch("/api/book-builder/references", { signal: controller.signal }).then(async response => {
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Unable to load reference configurations.");
+      if (!controller.signal.aborted) setReferences(body.data.configs);
+    }).catch(error => { if (!controller.signal.aborted) setReferenceError(error.message); });
+    return () => controller.abort();
+  }, []);
   async function loadBooks(signal?: AbortSignal) {
     try {
       const response = await apiFetch("/api/book-builder/books", { signal });
@@ -53,17 +82,18 @@ export default function CreateBook() {
   }, [dirty]);
   function change(action: (draft: BookDraft) => BookDraft) {
     if (busy) return;
-    try { setDraft(action(draft)); setDirty(true); setSavedId(null); setError(""); }
+    try { setDraft(action(draft)); setDirty(true); setSavedId(null); setError(""); setWarnings(""); }
     catch (error) { setError(error instanceof Error ? error.message : "Unable to change the book."); }
   }
-  function option(key: string, value: string) { change(old => ({ ...old, options: { ...old.options, [key]: value } })); }
-  function replace(input: unknown) {
+  function option(key: string, value: unknown) { change(old => ({ ...old, options: { ...old.options, [key]: value } })); }
+  function replace(input: unknown, id: number | null = null) {
     const loaded = loadDraft(input);
-    setDraft(loaded); setDestination(loaded.chapters[0]?.id ?? ""); setDirty(false); setSavedId(null); setError("");
+    setLoadedBookId(id); setBookId(id ? String(id) : "");
+    setDraft(loaded); setDestination(loaded.chapters[0]?.id ?? ""); setDirty(false); setSavedId(null); setError(""); setWarnings("");
   }
-  async function load(source: "saved" | "file", file?: File) {
+  async function load(source: "saved" | "file" | "reference", file?: File) {
     if (inFlight.current || (dirty && !window.confirm("Discard unsaved changes and load this configuration?"))) return;
-    inFlight.current = true; setBusy(true); setError("");
+    inFlight.current = true; setBusy(true); setError(""); setWarnings("");
     try {
       if (source === "file") {
         if (!file) return;
@@ -71,29 +101,46 @@ export default function CreateBook() {
         let json: unknown;
         try { json = JSON.parse(await file.text()); } catch { throw new Error("The selected file is not valid JSON."); }
         replace(json);
+      } else if (source === "reference") {
+        if (!reference) return;
+        const response = await apiFetch(`/api/book-builder/references?name=${encodeURIComponent(reference)}`);
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Unable to load reference configuration.");
+        replace(body.data);
       } else {
         if (!bookId) return;
         const response = await apiFetch(`/api/book-builder/books/${bookId}/config`);
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "Unable to load the book.");
-        replace(body.data);
+        replace(body.data, Number(bookId));
       }
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to load configuration."); }
     finally { inFlight.current = false; setBusy(false); }
   }
-  async function save() {
+  async function save(update = false) {
     if (inFlight.current) return;
-    inFlight.current = true; setBusy(true); setError("");
+    inFlight.current = true; setBusy(true); setError(""); setWarnings("");
     try {
       const config = exportDraft(draft);
-      if (!window.confirm(`Save '${config.title}' as a new book configuration?`)) return;
+      if (update && !loadedBookId) throw new Error("Load a saved book before updating it.");
+      const confirmation = update
+        ? `Update book #${loadedBookId}? Content omitted from this draft is retained. Recompile separately to publish configuration changes.`
+        : `Save '${config.title}' as a new book configuration?`;
+      if (!window.confirm(confirmation)) return;
       const body = JSON.stringify({ config });
       if (new Blob([body]).size > 10 * 1024 * 1024) throw new Error("The configuration exceeds the 10 MB request limit.");
-      const response = await authFetch("/api/inst_books/import", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      const response = await authFetch(update ? `/api/inst_books/${loadedBookId}/import` : "/api/inst_books/import", { method: "POST", headers: { "Content-Type": "application/json" }, body });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || "Unable to save the configuration.");
-      setSavedId(result.data.instBookId); setDirty(false);
-      if (result.data.warnings?.trim()) setError(`Saved with warnings: ${result.data.warnings}`);
+      const id = result.data.instBookId;
+      setSavedId(id); setSavedAction(update ? "updated" : "saved"); setLoadedBookId(id); setBookId(String(id)); setDirty(false);
+      if (update) {
+        const refreshed = await apiFetch(`/api/book-builder/books/${id}/config`);
+        const body = await refreshed.json();
+        if (!refreshed.ok) throw new Error("Book updated, but the refreshed configuration could not be loaded. Reload it before editing again.");
+        replace(body.data, id); setSavedId(id);
+      }
+      if (result.data.warnings?.trim()) setWarnings(result.data.warnings);
       await loadBooks();
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to save configuration."); }
     finally { inFlight.current = false; setBusy(false); }
@@ -148,9 +195,15 @@ export default function CreateBook() {
     <h1>Create Book</h1>
     <p>Instructions/documentation for this interface can be found <a href="https://opendsa.readthedocs.io/en/latest/Configuration.html#book-configuration-gui" target="_blank" rel="noreferrer">here</a>.</p>
     {error && <p role="alert" className="builder-error">{error}</p>}
-    {savedId && <p role="status" className="builder-success">Book configuration #{savedId} saved. Use it in <Link to="/textbooks/new">Create Textbook</Link> or <Link to="/courses/new">Create Course Offering</Link>.</p>}
+    {savedId && <p role="status" className="builder-success">Book configuration #{savedId} {savedAction}. Use it in <Link to="/textbooks/new">Create Textbook</Link> or <Link to="/courses/new">Create Course Offering</Link>.</p>}
+    {warnings && <p role="status" className="builder-warning">Saved with warnings: {warnings}</p>}
     {busy && <p role="status">Loading or saving configuration…</p>}
     <fieldset disabled={busy} className="builder-load"><legend>Load Existing Configuration (Optional)</legend>
+      <label htmlFor="reference-book">Select Reference Configuration</label><select id="reference-book" value={reference} onChange={event => setReference(event.target.value)}><option value="">Select a reference configuration</option>
+        {references.map(config => <option key={config.name} value={config.name}>{config.title} ({config.name})</option>)}</select>
+      <button type="button" disabled={!reference} onClick={() => load("reference")}>Load</button>
+      {referenceError && <p role="alert" className="builder-warning">{referenceError}</p>}
+      <span className="builder-load-or">- OR -</span>
       <label htmlFor="saved-book">Select Your Configuration</label><select id="saved-book" value={bookId} onChange={event => setBookId(event.target.value)}><option value="">Select a book</option>
         {books.map(book => <option key={book.id} value={book.id}>{book.title} (#{book.id}{book.course_offering ? `, ${book.course_offering.label}` : ""})</option>)}</select>
       <button type="button" disabled={!bookId} onClick={() => load("saved")}>Load</button>
@@ -165,14 +218,16 @@ export default function CreateBook() {
       <label htmlFor="book-language">Language <span aria-hidden="true">*</span></label><select id="book-language" value={lang} onChange={event => option("lang", event.target.value)}>
         {[...new Set([lang, ...languages])].map(language => <option key={language} value={language}>{{ en: "English", fi: "Suomi", pt: "Português" }[language] ?? language}</option>)}</select>
     </fieldset>
-    <h2>Book Content</h2><p>Drag modules into a chapter. Drag an included module before another module or onto a chapter to move it. Drag chapter headings to reorder chapters.</p>
+    {settingsError && <p role="alert" className="builder-warning">{settingsError} Existing tool overrides are retained.</p>}
+    <BookSettings options={draft.options} disabled={busy} tools={tools} onChange={option} />
+    <h2>Book Content</h2><p className="builder-tree-legend">▤ Section · SS Slideshow · KA Khan-Academy · PE Proficiency · AE Automated Exercise · FF Frame · ET External Tool. Modified labels mark explicit settings.</p><p>Drag modules into a chapter. Drag an included module before another module or onto a chapter to move it. Drag chapter headings to reorder chapters.</p>
     <div className="builder-panes"><section aria-labelledby="included-heading" className="builder-pane"><h3 id="included-heading">Included Modules</h3>
       <div className="builder-add-chapter"><label htmlFor="chapter-name">Chapter name</label><input id="chapter-name" value={newChapter} disabled={busy} onChange={event => setNewChapter(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); addChapter(); } }} />
         <button type="button" disabled={busy} onClick={addChapter}>+ Chapter</button></div>
       {draft.chapters.length === 0 && <p>Add a chapter, then drag modules into it.</p>}
       <ol className="builder-chapters">{draft.chapters.map((chapter, chapterIndex) => <li key={chapter.id} className="builder-chapter" onDragOver={event => event.preventDefault()} onDrop={event => drop(event, chapter.id)}>
         <div className="builder-chapter-heading" draggable={!busy} onDragStart={event => startDrag(event, { type: "chapter", id: chapter.id })}>
-          <strong>{chapter.name}</strong><div className="builder-item-actions">
+          <strong>{chapter.name} {chapter.modules.some(moduleModified) && <span className="builder-override">Modified content</span>}</strong><div className="builder-item-actions">
             <button type="button" disabled={busy || chapterIndex === 0} aria-label={`Move chapter ${chapter.name} up`} onClick={() => moveChapter(chapter.id, -1)}>↑</button>
             <button type="button" disabled={busy || chapterIndex === draft.chapters.length - 1} aria-label={`Move chapter ${chapter.name} down`} onClick={() => moveChapter(chapter.id, 1)}>↓</button>
             <button type="button" disabled={busy} onClick={() => { const name = window.prompt("Chapter name", chapter.name); if (name !== null) change(old => ({ ...old, chapters: old.chapters.map(item => item.id === chapter.id ? { ...item, name: chapterName(name, old.chapters, item.id) } : item) })); }}>Rename</button>
@@ -180,10 +235,11 @@ export default function CreateBook() {
           </div></div>
         <ol className="builder-included-modules">{chapter.modules.map((module, index) => <li key={module.path} draggable={!busy} onDragStart={event => startDrag(event, { type: "module", path: module.path, from: chapter.id })}
           onDragOver={event => event.preventDefault()} onDrop={event => drop(event, chapter.id, module.path)}>
-          <span>{typeof module.config.long_name === "string" ? module.config.long_name : catalog.find(item => item.path === module.path)?.title ?? module.path}<small>{module.path}</small></span>
+          <div className="builder-module-heading"><span>{typeof module.config.long_name === "string" ? module.config.long_name : catalog.find(item => item.path === module.path)?.title ?? module.path}<small>{module.path}</small>{moduleModified(module) && <span className="builder-override">Modified</span>}</span>
           <div className="builder-item-actions"><button type="button" disabled={busy || index === 0} aria-label={`Move ${module.path} up`} onClick={() => change(old => moveModule(old, module.path, chapter.id, chapter.id, chapter.modules[index - 1].path))}>↑</button>
             <button type="button" disabled={busy || index === chapter.modules.length - 1} aria-label={`Move ${module.path} down`} onClick={() => change(old => moveModule(old, module.path, chapter.id, chapter.id, chapter.modules[index + 2]?.path))}>↓</button>
-            <button type="button" disabled={busy} aria-label={`Remove module ${module.path}`} onClick={() => change(old => ({ ...old, chapters: old.chapters.map(item => item.id === chapter.id ? { ...item, modules: item.modules.filter(entry => entry.path !== module.path) } : item) }))}>Remove</button></div>
+            <button type="button" disabled={busy} aria-label={`Remove module ${module.path}`} onClick={() => change(old => ({ ...old, chapters: old.chapters.map(item => item.id === chapter.id ? { ...item, modules: item.modules.filter(entry => entry.path !== module.path) } : item) }))}>Remove</button></div></div>
+          <ModuleTree module={module} lang={lang} options={draft.options} disabled={busy} onChange={updated => change(old => ({ ...old, chapters: old.chapters.map(item => item.id === chapter.id ? { ...item, modules: item.modules.map(entry => entry.path === module.path ? updated : entry) } : item) }))} />
         </li>)}</ol><p className="builder-drop-hint">Drop modules here to append to {chapter.name}.</p>
       </li>)}</ol>
     </section><section aria-labelledby="available-heading" className="builder-pane"><h3 id="available-heading">Available Modules</h3>
@@ -192,10 +248,12 @@ export default function CreateBook() {
       {catalogLoading && <p role="status">Loading module catalog…</p>}{catalogError && <p role="alert" className="builder-error">{catalogError}</p>}
       {!catalogLoading && !catalogError && <p>{filtered.length} modules</p>}
       <ul className="builder-catalog">{filtered.map(module => <li key={module.path} draggable={!busy && !used.has(module.path.split("/").at(-1))} onDragStart={event => startDrag(event, { type: "module", path: module.path, from: null })}>
-        <span>{module.title}<small>{module.path}</small></span><button type="button" disabled={busy || !target || used.has(module.path.split("/").at(-1))} onClick={() => change(old => moveModule(old, module.path, null, target))}>{used.has(module.path.split("/").at(-1)) ? "Included" : "Add"}</button>
+        <div className="builder-module-heading"><span>{module.title}<small>{module.path}</small></span><button type="button" disabled={busy || !target || used.has(module.path.split("/").at(-1))} onClick={() => change(old => moveModule(old, module.path, null, target))}>{used.has(module.path.split("/").at(-1)) ? "Included" : "Add"}</button></div>
+        <ModuleTree module={{ path: module.path, config: {} }} lang={lang} options={draft.options} />
       </li>)}</ul>
     </section></div>
-    <div className="builder-save-actions"><button type="button" className="primary-button" disabled={busy} onClick={save}>Save New Configuration</button>
+    <div className="builder-save-actions"><button type="button" className="primary-button" disabled={busy} onClick={() => save()}>Save New Configuration</button>
+      {loadedBookId && <button type="button" disabled={busy} onClick={() => save(true)}>Update Book #{loadedBookId}</button>}
       <button type="button" disabled={busy} onClick={download}>Download Configuration</button></div>
   </div>;
 }

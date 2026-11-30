@@ -5,7 +5,7 @@ import os
 import logging
 from tools.compress_output import compress_lines
 from argparse import ArgumentParser
-from book_catalog import catalog
+from book_catalog import catalog, reference_configs
 
 app = Flask(__name__)
 
@@ -77,11 +77,23 @@ def book_catalog():
         return jsonify({"error": "OpenDSA module catalog is unavailable."}), 503
 
 
+@app.route('/api/book-references/', methods=['GET'])
+def book_references():
+    try:
+        return jsonify(reference_configs(os.path.join(os.getcwd(), 'config'), request.args.get('name')))
+    except FileNotFoundError:
+        return jsonify({"error": "Reference configuration not found."}), 404
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except OSError:
+        return jsonify({"error": "Reference configurations are unavailable."}), 503
+
+
 @app.route('/api/configure/', methods=['POST'])
 def configure():
     if request.method != 'POST':
         return jsonify({"ok", False})
-    script_path = "tools/configure.py"
+    script_path = "book_compile.py"
     config_file_path = request.form['config_file_path']
     build_path = request.form['build_path']
     cmd = f"python3 {script_path} {config_file_path} -b {build_path}"

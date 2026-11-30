@@ -1,9 +1,10 @@
+import { defaultSettings, completeSettings, validateSettings } from "./settings";
 export type JsonObject = Record<string, unknown>;
 export type ModuleDraft = { path: string; config: JsonObject };
 export type ChapterDraft = { id: string; name: string; modules: ModuleDraft[] };
 export type BookDraft = { options: JsonObject; chapters: ChapterDraft[] };
 export type CatalogModule = { path: string; title: string; category: string };
-export const emptyDraft = (): BookDraft => ({ options: { title: "", desc: "", lang: "en" }, chapters: [] });
+export const emptyDraft = (): BookDraft => ({ options: { ...defaultSettings(), title: "", desc: "", lang: "en" }, chapters: [] });
 const object = (value: unknown): value is JsonObject => !!value && typeof value === "object" && !Array.isArray(value);
 const reserved = (name: string) => ["__proto__", "constructor", "prototype"].includes(name);
 export function chapterName(name: string, chapters: ChapterDraft[], except?: string) {
@@ -52,7 +53,9 @@ export function exportDraft(draft: BookDraft) {
     for (const module of chapter.modules) entries[module.path] = structuredClone(module.config);
     chapters[chapter.name] = entries;
   }
-  return { ...structuredClone(draft.options), title, chapters };
+  const options = completeSettings(draft.options);
+  validateSettings(options);
+  return { ...options, title, chapters };
 }
 // Catalog additions start with RST defaults. Existing module settings travel with moves.
 export function moveModule(draft: BookDraft, path: string, fromId: string | null, toId: string, beforePath?: string): BookDraft {

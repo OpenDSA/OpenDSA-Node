@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { sanitizeFilename } from "./utils";
 
 // ============================================================================
@@ -15,6 +16,8 @@ export interface Simple2FullOptions {
   openDsaSharedDir: string;
   simple2fullApiLink: string;
   timeoutMs?: number;
+  /** Include exercise types for the authoring tree; never used for compilation. */
+  expanded?: boolean;
 }
 
 export interface Simple2FullResult {
@@ -49,7 +52,7 @@ export async function expandBookConfig(
   options: Simple2FullOptions
 ): Promise<Simple2FullResult> {
   const timestamp = new Date().toISOString();
-  const base = sanitizeFilename(`temp_${options.userId}_${timestamp}`);
+  const base = sanitizeFilename(`temp_${options.userId}_${timestamp}_${randomUUID()}`);
   const inputName = `${base}_input.json`;
   const outputName = `${base}_full.json`;
   const inputPath = path.join(options.openDsaSharedDir, RELATIVE_TEMP_DIR, inputName);
@@ -68,7 +71,7 @@ export async function expandBookConfig(
   const formBody = new URLSearchParams({
     input_path: `${RELATIVE_TEMP_DIR}/${inputName}`,
     output_path: `${RELATIVE_TEMP_DIR}/${outputName}`,
-    rake: "false",
+    rake: options.expanded ? "true" : "false",
   });
 
   const signal =

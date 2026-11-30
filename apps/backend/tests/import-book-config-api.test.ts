@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -12,6 +12,8 @@ const fullConfig = {
   desc: "API import test",
   lang: "en",
   glob_exer_options: { "JXOP-debug": "true" },
+  max_toc_depth: 2,
+  narration_enabled: false,
   chapters: {
     "API Chapter": {
       "ApiTest/Module": {
@@ -30,6 +32,7 @@ const fullConfig = {
               points: 2,
               required: true,
               threshold: 0.9,
+              exer_options: { "JXOP-feedback": "continuous", "JXOP-fix": "undo", "JXOP-code": "none", custom: "kept" },
             },
           },
         },
@@ -63,15 +66,26 @@ test("book import API creates, additively updates, and admin-clones a template",
     url: string | URL | Request,
     init?: RequestInit
   ) => {
+    if (String(url).startsWith("http://catalog.test/api/book-references/")) {
+      const name = new URL(String(url)).searchParams.get("name");
+      return name === "Missing.json" ? Response.json({ error: "missing" }, { status: 404 }) : Response.json(name ? fullConfig : { configs: [{ name: "Reference.json", title: fullConfig.title }] });
+    }
     if (String(url).startsWith("http://catalog.test/api/book-catalog/")) {
       return Response.json({ languages: ["en"], language: "en", modules: [{ path: "ApiTest/Module", title: "API Module", category: "ApiTest" }] });
     }
     if (String(url) === process.env.SIMPLE2FULL_API_LINK) {
       const form = new URLSearchParams(String(init?.body));
       const outputPath = form.get("output_path")!;
+      const metadataConfig = { chapters: { Preview: { "ApiTest/Module": { long_name: "API Module", sections: {
+        "API Section": { apiPRO: { type: "pe", long_name: "API Proficiency", points: 1, required: true, threshold: .9 } }
+      } } } } };
+      if (form.get("rake") === "true") {
+        const preview = JSON.parse(await readFile(path.join(sharedDir, form.get("input_path")!), "utf8"));
+        assert.deepEqual(preview.chapters, { Preview: { "ApiTest/Module": {} } });
+      }
       await writeFile(
         path.join(sharedDir, outputPath),
-        JSON.stringify(fullConfig),
+        JSON.stringify(form.get("rake") === "true" ? metadataConfig : fullConfig),
         "utf8"
       );
       return Response.json({ ok: true, message: 0 });
@@ -118,6 +132,32 @@ test("book import API creates, additively updates, and admin-clones a template",
       400
     );
 
+    assert.equal((await fetch(base + "/api/book-builder/settings")).status, 401);
+    assert.equal((await fetch(base + "/api/book-builder/settings", { headers: student })).status, 403);
+    const settingsResponse = await fetch(base + "/api/book-builder/settings", { headers: instructor });
+    assert.equal(settingsResponse.status, 200);
+    for (const tool of (await settingsResponse.json()).data.learningTools) assert.deepEqual(Object.keys(tool), ["name"]);
+
+    assert.equal((await fetch(base + "/api/book-builder/references")).status, 401);
+    assert.equal((await fetch(base + "/api/book-builder/references", { headers: student })).status, 403);
+    assert.equal((await fetch(base + "/api/book-builder/references?name=../private.json", { headers: instructor })).status, 400);
+    const referenceList = await (await fetch(base + "/api/book-builder/references", { headers: instructor })).json();
+    assert.equal(referenceList.data.configs[0].name, "Reference.json");
+    const referenceResponse = await fetch(base + "/api/book-builder/references?name=Reference.json", { headers: instructor });
+    assert.equal(referenceResponse.status, 200);
+    assert.equal((await referenceResponse.json()).data.title, fullConfig.title);
+    assert.equal((await fetch(base + "/api/book-builder/references?name=Missing.json", { headers: instructor })).status, 404);
+
+    const modulePath = "/api/book-builder/module?lang=en&path=ApiTest%2FModule";
+    assert.equal((await fetch(base + modulePath)).status, 401);
+    assert.equal((await fetch(base + modulePath, { headers: student })).status, 403);
+    assert.equal((await fetch(base + "/api/book-builder/module?path=../outside", { headers: instructor })).status, 400);
+    const metadataResponse = await fetch(base + modulePath, { headers: instructor });
+    assert.equal(metadataResponse.status, 200);
+    const moduleMetadata = (await metadataResponse.json()).data;
+    assert.equal(moduleMetadata.sections[0].exercises[0].type, "pe");
+    assert.deepEqual(await import("node:fs/promises").then(fs => fs.readdir(path.join(sharedDir, "config/temp"))), [], "Metadata temp files must be cleaned up");
+
     const transaction = prisma.$transaction;
     const findUnique = prisma.instBooks.findUnique;
     const findFirst = prisma.instBooks.findFirst;
@@ -142,10 +182,28 @@ test("book import API creates, additively updates, and admin-clones a template",
               select: { id: true },
             });
 
-            const created = await request("/api/inst_books/import", instructor);
+            const created = await request("/api/inst_books/import", instructor, { config: { ...fullConfig,
+              glob_pe_options: { points: 2, required: false, threshold: .9 },
+              glob_extr_options: { points: 1, "custom-tool": { points: 0, custom: "preserved" } },
+            } });
             assert.equal(created.status, 201);
+            const inheritedBookResponse = await request("/api/inst_books/import", instructor, { config: { ...fullConfig,
+              chapters: { "API Chapter": { "ApiTest/Module": { sections: { "API Section": { apiPRO: { exer_options: { custom: true } } } } } } }
+            } });
+            assert.equal(inheritedBookResponse.status, 201);
+            const inheritedBookId = (await inheritedBookResponse.json()).data.instBookId;
+            const inheritedExport = await (await fetch(base + `/api/book-builder/books/${inheritedBookId}/config`, { headers: instructor })).json();
+            assert.ok(!("points" in inheritedExport.data.chapters["API Chapter"]["ApiTest/Module"].sections["API Section"].apiPRO));
+            assert.deepEqual(inheritedExport.data.chapters["API Chapter"]["ApiTest/Module"].sections["API Section"].apiPRO.exer_options, { custom: true });
+            assert.ok(!("_authoring_modules" in inheritedExport.data));
             const createdBody = await created.json();
             const bookId = createdBody.data.instBookId as number;
+            const defaultsResponse = await fetch(base + `/api/book-builder/books/${bookId}/config`, { headers: instructor });
+            const defaults = (await defaultsResponse.json()).data;
+            assert.deepEqual(defaults.glob_pe_options, { points: 2, required: false, threshold: .9 });
+            assert.deepEqual(defaults.glob_extr_options["custom-tool"], { points: 0, custom: "preserved" });
+            assert.equal(defaults.max_toc_depth, 2);
+            assert.equal(defaults.narration_enabled, false);
             assert.deepEqual(createdBody.data.counts, {
               chapters: 1,
               modules: 1,
@@ -177,11 +235,23 @@ test("book import API creates, additively updates, and admin-clones a template",
             const authoringModule = authoring.data.chapters["API Chapter"]["ApiTest/Module"];
             assert.ok(!("lms_assignment_id" in authoringModule));
             assert.ok(!("id" in authoringModule.sections["API Section"].apiPRO));
+            assert.equal((await request(`/api/inst_books/${bookId}/import`, researcher)).status, 403);
+            assert.equal((await request(`/api/inst_books/${bookId}/import`, { Cookie: instructor.Cookie })).status, 403);
+            const beforeUpdateExercise = await tx.instBookSectionExercises.findFirstOrThrow({ where: { inst_book_id: bookId } });
+            await tx.exerciseInstances.update({ where: { id: beforeUpdateExercise.exercise_instance_id }, data: { state: { progress: "retained" } } });
+            const beforeUpdateCount = await tx.instBooks.count();
             const updated = await request(
               `/api/inst_books/${bookId}/import`,
               instructor
             );
             assert.equal(updated.status, 200);
+            assert.equal(await tx.instBooks.count(), beforeUpdateCount, "Updating must not create a new book");
+            const progress = await tx.exerciseInstances.findUniqueOrThrow({ where: { id: beforeUpdateExercise.exercise_instance_id } });
+            assert.deepEqual(progress.state, { progress: "retained" });
+            const updatedAuthoring = await (await fetch(configPath, { headers: instructor })).json();
+            assert.equal(updatedAuthoring.data.chapters["API Chapter"]["ApiTest/Module"].sections["API Section"].apiPRO.exer_options["JXOP-feedback"], "continuous");
+            const storedExercise = await tx.instBookSectionExercises.findFirstOrThrow({ where: { inst_book_id: bookId, options: { not: null } } });
+            assert.equal(JSON.parse(storedExercise.options!)["JXOP-code"], "none");
             const updatedBody = await updated.json();
             assert.equal(updatedBody.data.instBookId, bookId);
             assert.deepEqual(updatedBody.data.counts, {
@@ -216,7 +286,9 @@ test("book import API creates, additively updates, and admin-clones a template",
             const clone = await tx.instBooks.findUniqueOrThrow({ where: { id: clonedId } });
             const adminUser = await tx.users.findUniqueOrThrow({ where: { email: "seed-academic-admin@example.com" } });
             assert.equal(clone.user_id, adminUser.id);
-            assert.equal(clone.title, book.title); assert.equal(clone.options, book.options);
+            assert.equal(clone.title, book.title);
+            const sourceAfterUpdate = await tx.instBooks.findUniqueOrThrow({ where: { id: bookId } });
+            assert.equal(clone.options, sourceAfterUpdate.options);
             assert.equal(clone.course_offering_id, null); assert.equal(clone.template, false);
             assert.equal(clone.book_type, null); assert.equal(clone.last_compiled, null);
             const clonedChapter = await tx.instChapters.findFirstOrThrow({ where: { inst_book_id: clonedId } });
