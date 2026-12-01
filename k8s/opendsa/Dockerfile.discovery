@@ -51,6 +51,8 @@ RUN pip3 install -r requirements.txt
 # into the image, since Discovery has no host filesystem to bind-mount it
 # from at runtime.
 COPY . .
+# Generated content is excluded from the build context and created at runtime.
+RUN mkdir -p Books config/temp
 
 # locks down served content to what books actually need - see
 # k8s/opendsa/app.py. no push access upstream, so overriding post-COPY

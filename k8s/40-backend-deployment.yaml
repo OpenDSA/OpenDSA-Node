@@ -36,7 +36,7 @@ spec:
             claimName: opendsa-books
       containers:
         - name: backend
-          image: container.cs.vt.edu/jaden/opendsa-node/backend:books-31ce5cc
+          image: container.cs.vt.edu/jaden/opendsa-node/backend:book-builder-aa268ce
           ports:
             - containerPort: 3000
           env:
@@ -99,7 +99,7 @@ spec:
               cpu: 500m
               memory: 512Mi
         - name: opendsa
-          image: container.cs.vt.edu/jaden/opendsa-node/opendsa:scoping-634919a
+          image: container.cs.vt.edu/jaden/opendsa-node/opendsa:book-builder-aa268ce-slim
           ports:
             - containerPort: 8080
           volumeMounts:

@@ -91,6 +91,8 @@ docker build --platform=linux/amd64 \
 docker push container.cs.vt.edu/jaden/opendsa-node/opendsa:__TAG__
 ```
 
+The adjacent `Dockerfile.discovery.dockerignore` excludes local compiled `Books/`, Git metadata, temporary configs, and Python caches from this build. Authored reference configurations remain included; compiled books are stored on the PVC.
+
 ### Served content scoping
 
 Stock `app.py` serves anything under `/opendsa` and lists any directory.
