@@ -35,7 +35,7 @@ function Navbar() {
                 </div>
             </div>
 
-            {/* <Link to="/books/new">Create Book</Link> */}
+            {canCreate && <Link to="/books/new">Create Book</Link>}
             <Link to="/guides">Instructor Guides</Link>
 
         <div className="dropdown">

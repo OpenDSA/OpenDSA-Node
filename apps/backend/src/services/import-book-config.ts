@@ -55,7 +55,16 @@ export async function importBookConfig(
     timeoutMs: options.timeoutMs,
   });
 
-  const persisted = await persistBookConfig(expanded.fullConfig, {
+  // simple2full consumes global defaults when expanding exercises. Keep the
+  // supplied authoring defaults so loading the saved book does not reset them.
+  const authoringDefaults = Object.fromEntries(Object.entries(input).filter(([key]) =>
+    /^glob_(ss|ka|pe|ff|ae|extr|exer)_options$/.test(key)));
+  // Expanded rows contain effective scores, not whether a field was inherited.
+  // Keep the source module overrides in the existing JSON options column so a
+  // builder save/reload does not turn inherited values into fixed overrides.
+  const authoringModules = Object.fromEntries(Object.values(readChapters(input)).flatMap(chapter =>
+    isPlainObject(chapter) ? Object.entries(chapter) : []));
+  const persisted = await persistBookConfig({ ...expanded.fullConfig, ...authoringDefaults, _authoring_modules: authoringModules }, {
     userId: options.userId,
     instBookId: options.instBookId,
   });

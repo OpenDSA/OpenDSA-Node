@@ -92,6 +92,8 @@ services:
       # Use the same scoped Flask app as the k8s image so local serving and
       # /healthz match production. This overrides the upstream app.py.
       - ./k8s/opendsa/app.py:/opendsa/app.py:ro
+      - ./k8s/opendsa/book_catalog.py:/opendsa/book_catalog.py:ro
+      - ./k8s/opendsa/book_compile.py:/opendsa/book_compile.py:ro
       # Equivalent of the sidecar's subPath mount: only config/temp is
       # shared with the backend, so opendsa's prebuilt config/*.json
       # templates (and the rest of config/) stay visible.

@@ -1,0 +1,9 @@
+# Paths are relative to the OpenDSA content checkout, not OpenDSA-Node.
+# Authored config/*.json and the content/tool sources remain included.
+.git
+**/.git
+Books
+config/temp
+**/__pycache__
+**/*.pyc
+**/.DS_Store
