@@ -216,6 +216,43 @@ async function updateModuleScore(args: {
   };
 }
 
+async function updateBookProgress(args: {
+  userId: number;
+  instBookId: number;
+  shortName: string | null | undefined;
+  proficient: boolean;
+}) {
+  if (!args.shortName) return;
+  const existing = await prisma.odsaBookProgresses.findFirst({
+    where: { user_id: args.userId, inst_book_id: args.instBookId },
+  });
+  const started = new Set((existing?.started_exercises ?? "").split(",").filter(Boolean));
+  const proficient = new Set((existing?.proficient_exercises ?? "").split(",").filter(Boolean));
+  started.add(args.shortName);
+  if (args.proficient) proficient.add(args.shortName);
+  const data = {
+    started_exercises: [...started].join(","),
+    proficient_exercises: [...proficient].join(","),
+    updated_at: new Date(),
+  };
+  if (existing) {
+    await prisma.odsaBookProgresses.update({
+      where: { id: existing.id },
+      data,
+    });
+  } else {
+    const now = new Date();
+    await prisma.odsaBookProgresses.create({
+      data: {
+        user_id: args.userId,
+        inst_book_id: args.instBookId,
+        ...data,
+        created_at: now,
+      },
+    });
+  }
+}
+
 async function recordAttempt(args: {
   userId: number;
   instBookId: number;
@@ -266,6 +303,12 @@ async function recordAttempt(args: {
       },
     });
   }
+  await updateBookProgress({
+    userId: args.userId,
+    instBookId: args.instBookId,
+    shortName: args.resolved.sectionExercise.inst_exercise?.short_name,
+    proficient: proficient || isProficientDate(progress.proficient_date),
+  });
   const moduleResult = await updateModuleScore({
     userId: args.userId,
     instBookId: args.instBookId,
@@ -286,6 +329,9 @@ export async function recordPeAttempt(args: {
   ip: string | undefined;
   body: Body;
 }) {
+  const type = string(args.body.type).toLowerCase();
+  if (type === "ae") return recordAeAttempt(args);
+  if (type === "pi") return recordPiAttempt(args);
   const resolved = await resolveExercise(args.userId, args.instBookId, args.body);
   const score = number(args.body.score);
   const threshold = number(args.body.threshold, resolved.threshold);
@@ -338,12 +384,140 @@ export async function recordPeAttempt(args: {
   }));
 }
 
+export async function recordAeAttempt(args: {
+  userId: number;
+  instBookId: number;
+  ip: string | undefined;
+  body: Body;
+}) {
+  const resolved = await resolveExercise(args.userId, args.instBookId, args.body);
+  const score = number(args.body.score, 1);
+  const threshold = number(args.body.threshold, resolved.threshold);
+  const correct = score >= threshold;
+  const points = correct ? resolved.points * score : 0;
+
+  return recordAttempt({
+    userId: args.userId,
+    instBookId: args.instBookId,
+    ip: args.ip,
+    resolved,
+    attempt: {
+      worth_credit: correct,
+      time_taken: Math.max(0, Math.round(number(args.body.total_time) / 1000)),
+      count_hints: 0,
+      hint_used: false,
+      points_earned: points,
+      earned_proficiency: correct,
+      count_attempts: BigInt(Math.max(1, integer(args.body.uiid, 1))),
+      question_name: string(args.body.exercise, "AE").slice(0, 50),
+      request_type: "AE",
+      correct,
+      pe_score: score,
+      pe_steps_fixed: integer(args.body.steps_fixed),
+    } as Prisma.OdsaExerciseAttemptsUncheckedCreateInput,
+    progressUpdate: (before) => {
+      const highest = Math.max(number(before.highest_score), points);
+      return {
+        data: {
+          ...(correct ? {
+            total_correct: number(before.total_correct) + 1,
+            total_worth_credit: number(before.total_worth_credit) + 1,
+            current_score: points,
+            highest_score: highest,
+            proficient_date: isProficientDate(before.proficient_date)
+              ? before.proficient_date
+              : new Date(),
+          } : {}),
+        },
+        proficient: correct,
+      };
+    },
+  }).then((result) => ({
+    exercise_progress: result.progress,
+    threshold,
+    was_proficient: result.wasProficient,
+    is_proficient: result.isProficient,
+    module_result: result.moduleResult,
+  }));
+}
+
+export async function recordPiAttempt(args: {
+  userId: number;
+  instBookId: number;
+  ip: string | undefined;
+  body: Body;
+}) {
+  const resolved = await resolveExercise(args.userId, args.instBookId, args.body);
+  const correct =
+    args.body.correct === true ||
+    args.body.correct === "true" ||
+    integer(args.body.correct) === 1;
+  const finishedFrame =
+    args.body.finishedFrame === true ||
+    args.body.finishedFrame === "true" ||
+    args.body.finished_frame === true ||
+    args.body.finished_frame === "true" ||
+    integer(args.body.finishedFrame) === 1 ||
+    integer(args.body.finished_frame) === 1;
+  const proficient = correct && finishedFrame;
+  const points = proficient ? resolved.points : 0;
+  const threshold = number(args.body.threshold, resolved.threshold);
+
+  return recordAttempt({
+    userId: args.userId,
+    instBookId: args.instBookId,
+    ip: args.ip,
+    resolved,
+    attempt: {
+      worth_credit: proficient,
+      time_taken: Math.max(0, integer(args.body.time_taken)),
+      count_hints: Math.max(0, integer(args.body.count_hints)),
+      hint_used: integer(args.body.count_hints) > 0,
+      points_earned: points,
+      earned_proficiency: proficient,
+      count_attempts: BigInt(Math.max(1, integer(args.body.attempt_number, 1))),
+      question_name: string(args.body.exercise, "PI").slice(0, 50),
+      question_id: integer(args.body.question_id) || null,
+      request_type: string(args.body.request_type, "PI").slice(0, 50),
+      correct,
+      finished_frame: finishedFrame,
+    } as Prisma.OdsaExerciseAttemptsUncheckedCreateInput,
+    progressUpdate: (before) => {
+      if (!proficient) {
+        return { data: {}, proficient: false };
+      }
+      const highest = Math.max(number(before.highest_score), points);
+      return {
+        data: {
+          total_correct: number(before.total_correct) + 1,
+          total_worth_credit: number(before.total_worth_credit) + 1,
+          current_score: points,
+          highest_score: highest,
+          proficient_date: isProficientDate(before.proficient_date)
+            ? before.proficient_date
+            : new Date(),
+        },
+        proficient: true,
+      };
+    },
+  }).then((result) => ({
+    exercise_progress: result.progress,
+    threshold,
+    was_proficient: result.wasProficient,
+    is_proficient: result.isProficient,
+    module_result: result.moduleResult,
+  }));
+}
+
 export async function recordKaAttempt(args: {
   userId: number;
   instBookId: number;
   ip: string | undefined;
   body: Body;
 }) {
+  const type = string(args.body.type).toLowerCase();
+  if (type === "ae") return recordAeAttempt(args);
+  if (type === "pi") return recordPiAttempt(args);
   const resolved = await resolveExercise(args.userId, args.instBookId, args.body);
   const correct = integer(args.body.complete) === 1;
   const countHints = Math.max(0, integer(args.body.count_hints));

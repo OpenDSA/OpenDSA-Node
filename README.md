@@ -28,12 +28,13 @@ deployment:
   `/healthz`, `/api/configure/`, `/api/simple2full/`, and the static-serving
   rules match production.
 - The Vite dev server on `:5173` is the local equivalent of the k8s ingress.
-  It proxies `/api` and `/odsa_` to the backend and `/Books`, `/OpenDSA`,
-  `/lib`, `/AV`, `/DataStructures`, `/Exercises`, `/khan-exercises`, and
-  `/Metadata/inlineav` to opendsa. Use `http://localhost:5173` as the public
-  origin for local LTI launch/keyset URLs and for `BOOKS_PUBLIC_URL`; this
-  keeps the LTI redirect to `/Books/...`, the legacy `/OpenDSA` book assets,
-  and exercise attempt requests on one origin.
+  It proxies `/api`, `/odsa_`, and `/course_offerings` to the backend and
+  `/Books`, `/OpenDSA`, `/lib`, `/AV`, `/DataStructures`, `/Exercises`,
+  `/khan-exercises`, and `/Metadata/inlineav` to opendsa. Use
+  `http://localhost:5173` as the public origin for local LTI launch/keyset
+  URLs and for `BOOKS_PUBLIC_URL`; this keeps the LTI redirect to
+  `/Books/...`, the legacy `/OpenDSA` book assets, and exercise attempt
+  requests on one origin.
 - Compiled books are written to
   `../OpenDSA-DevStack/opendsa/Books/<org>/<course>/<term>/<label>/` on the
   host. They can be viewed through the Vite origin

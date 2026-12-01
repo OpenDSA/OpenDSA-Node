@@ -23,8 +23,15 @@ spec:
                 name: backend
                 port:
                   number: 3000
-          # OpenDSA exercise/attempt endpoints are root paths, not /api.
+          # OpenDSA exercise/attempt/progress endpoints are root paths, not /api.
           - path: /odsa_
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 3000
+          - path: /course_offerings
             pathType: Prefix
             backend:
               service:

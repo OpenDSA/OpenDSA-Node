@@ -33,7 +33,7 @@ services:
       # ingress: it proxies /api to the backend and the book/static paths
       # to opendsa. Use :5173 as the public origin for local LTI URLs and
       # generated book links.
-      - BOOKS_PUBLIC_URL=https://designation-routers-bloom-sealed.trycloudflare.com/Books
+      - BOOKS_PUBLIC_URL=https://minor-road-accompanied-then.trycloudflare.com/Books
     depends_on:
       mysql:
         condition: service_healthy

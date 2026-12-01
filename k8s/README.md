@@ -197,8 +197,8 @@ kubectl get ns 91762f26-opendsanode
     kubectl get ingress -n 91762f26-opendsanode
     # browse https://91762f26-opendsanode.discovery.cs.vt.edu/ and /api/health
     # (needs on-campus network or VPN - see ingress note below)
-    # /OpenDSA is rewritten to the opendsa service by 61-...; /odsa_ is
-    # routed to the backend for exercise attempts and progress.
+    # /OpenDSA is rewritten to the opendsa service by 61-...; /odsa_ and
+    # /course_offerings are routed to the backend for exercise telemetry.
     ```
 12. Restart-safety checks:
     ```

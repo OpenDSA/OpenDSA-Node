@@ -62,8 +62,10 @@ test("injects ODSA.TP into the compiled lti_html document", async () => {
     assert.match(html, /"instChapterModuleId":5/);
     assert.match(html, /"ltik":"test-ltik"/);
     assert.match(html, /"launch_params":\{"custom_inst_book_id":"1"\}/);
+    assert.match(html, /custom_module_title/);
+    assert.match(html, /01\.01 How to Use this System/);
     assert.doesNotMatch(html, /oauth_signature/);
-    assert.match(html, /#exercise-summary-widget\{display:none!important\}/);
+    assert.doesNotMatch(html, /#exercise-summary-widget\{display:none!important\}/);
     assert.match(html, /<base href="\/Books\/seed-vt\/seed-cs1114\/seed-2023-100\/Test\/lti_html\/">/);
     // TP must be before the book's own scripts.
     assert.ok(html.indexOf("window.ODSA.TP") < html.indexOf("/OpenDSA/lib/odsaUtils.js"));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { prisma } from "../src/db";
-import { recordKaAttempt, recordPeAttempt } from "../src/lti/exercise-progress";
+import { recordAeAttempt, recordKaAttempt, recordPeAttempt, recordPiAttempt } from "../src/lti/exercise-progress";
 
 test("PE attempts create exercise progress and update the module score", async () => {
   const role = await prisma.globalRoles.findFirstOrThrow({ orderBy: { id: "asc" } });
@@ -48,6 +48,7 @@ test("PE attempts create exercise progress and update the module score", async (
     await prisma.odsaExerciseAttempts.deleteMany({ where: { user_id: user.id } });
     await prisma.odsaExerciseProgresses.deleteMany({ where: { user_id: user.id } });
     await prisma.odsaModuleProgresses.deleteMany({ where: { user_id: user.id } });
+    await prisma.odsaBookProgresses.deleteMany({ where: { user_id: user.id } });
     await prisma.users.delete({ where: { id: user.id } });
   }
 });
@@ -92,6 +93,70 @@ test("KA attempts accumulate worth-credit attempts toward the module score", asy
     await prisma.odsaExerciseAttempts.deleteMany({ where: { user_id: user.id } });
     await prisma.odsaExerciseProgresses.deleteMany({ where: { user_id: user.id } });
     await prisma.odsaModuleProgresses.deleteMany({ where: { user_id: user.id } });
+    await prisma.odsaBookProgresses.deleteMany({ where: { user_id: user.id } });
+    await prisma.users.delete({ where: { id: user.id } });
+  }
+});
+
+test("AE and PI attempts use the correct request types and progress", async () => {
+  const role = await prisma.globalRoles.findFirstOrThrow({ orderBy: { id: "asc" } });
+  const suffix = randomUUID();
+  const user = await prisma.users.create({
+    data: {
+      email: `exercise-progress-ae-pi-${suffix}@example.com`,
+      slug: `exercise-progress-ae-pi-${suffix}`,
+      first_name: "Exercise",
+      last_name: "Test",
+      global_role_id: role.id,
+    },
+  });
+
+  try {
+    const ae = await recordPeAttempt({
+      userId: user.id,
+      instBookId: 1,
+      ip: "127.0.0.1",
+      body: {
+        type: "ae",
+        inst_book_section_exercise_id: 2,
+        score: 0.95,
+        threshold: 0.9,
+        total_time: 3000,
+        uiid: 22222,
+        exercise: "binarySearchPRO",
+      },
+    });
+    assert.equal(ae.is_proficient, true);
+    const aeAttempt = await prisma.odsaExerciseAttempts.findFirstOrThrow({
+      where: { user_id: user.id },
+      orderBy: { id: "desc" },
+    });
+    assert.equal(aeAttempt.request_type, "AE");
+
+    const pi = await recordPiAttempt({
+      userId: user.id,
+      instBookId: 1,
+      ip: "127.0.0.1",
+      body: {
+        inst_book_section_exercise_id: 2,
+        correct: true,
+        finishedFrame: true,
+        exercise: "binarySearchPRO",
+        question_id: 7,
+        request_type: "PI",
+      },
+    });
+    assert.equal(pi.is_proficient, true);
+    const piAttempt = await prisma.odsaExerciseAttempts.findFirstOrThrow({
+      where: { user_id: user.id, request_type: "PI" },
+    });
+    assert.equal(piAttempt.finished_frame, true);
+    assert.equal(piAttempt.question_id, 7);
+  } finally {
+    await prisma.odsaExerciseAttempts.deleteMany({ where: { user_id: user.id } });
+    await prisma.odsaExerciseProgresses.deleteMany({ where: { user_id: user.id } });
+    await prisma.odsaModuleProgresses.deleteMany({ where: { user_id: user.id } });
+    await prisma.odsaBookProgresses.deleteMany({ where: { user_id: user.id } });
     await prisma.users.delete({ where: { id: user.id } });
   }
 });

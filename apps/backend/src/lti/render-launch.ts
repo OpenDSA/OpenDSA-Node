@@ -130,12 +130,16 @@ export async function renderModuleLaunch(
 
   const injection = [
     `<base href="/Books/${bookPath}/lti_html/">`,
-    // Exercise/progress endpoints are a later milestone. Hide the injected
-    // widget rather than leaving it to request endpoints that do not exist.
-    `<style>#exercise-summary-widget{display:none!important}</style>`,
     `<script>`,
     `window.ODSA = window.ODSA || {};`,
     `window.ODSA.TP = ${escapeForInlineScript(tp)};`,
+    `(function(){`,
+    `  try {`,
+    `    var launchUrl = new URL(window.location.href);`,
+    `    launchUrl.searchParams.set("custom_module_title", ${escapeForInlineScript(moduleTitle)});`,
+    `    window.history.replaceState(null, "", launchUrl.toString());`,
+    `  } catch (_error) {}`,
+    `})();`,
     `(function(){`,
     `  function installLtikAuth(){`,
     `    if (!window.jQuery || !window.ODSA.TP || !window.ODSA.TP.ltik) return;`,

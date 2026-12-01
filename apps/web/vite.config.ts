@@ -27,6 +27,7 @@ export default defineConfig({
     proxy: {
       '/api': backendTarget,
       '/odsa_': backendTarget,
+      '/course_offerings': backendTarget,
       '/OpenDSA': {
         target: opendsaTarget,
         rewrite: (path) => path.replace(/^\/OpenDSA(?=\/|$)/, '') || '/',

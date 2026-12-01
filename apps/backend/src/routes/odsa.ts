@@ -1,8 +1,9 @@
 import { Router, type Request, type Response } from "express";
 import { prisma } from "../db";
-import { recordKaAttempt, recordPeAttempt, getExerciseProgress } from "../lti/exercise-progress";
+import { recordAeAttempt, recordKaAttempt, recordPeAttempt, recordPiAttempt, getExerciseProgress } from "../lti/exercise-progress";
 import { sendModuleScore } from "../lti/grade-passback";
 import { resolveLaunchSession } from "../lti/launch-session";
+import { recordUserInteractions, recordUserTimeTracking } from "../lti/telemetry";
 
 export const odsaRouter = Router();
 
@@ -73,6 +74,58 @@ odsaRouter.post("/odsa_exercise_attempts/pe", async (req, res) => {
     res.json(payload);
   } catch (error) {
     console.error("[odsa] PE attempt failed", error);
+    fail(res, 400, error instanceof Error ? error.message : "Exercise attempt failed.");
+  }
+});
+
+odsaRouter.post("/odsa_exercise_attempts/ae", async (req, res) => {
+  const session = await requireSession(req);
+  if (!session) {
+    fail(res, 401, "LTI launch session is missing or expired.");
+    return;
+  }
+  try {
+    const result = await recordAeAttempt({
+      userId: session.userId,
+      instBookId: session.instBookId!,
+      ip: req.ip,
+      body: req.body as Record<string, unknown>,
+    });
+    try {
+      await passBack(session, result);
+    } catch (error) {
+      console.warn("[lti] passback failed after AE attempt", error);
+    }
+    const { module_result: _moduleResult, ...payload } = result;
+    res.json(payload);
+  } catch (error) {
+    console.error("[odsa] AE attempt failed", error);
+    fail(res, 400, error instanceof Error ? error.message : "Exercise attempt failed.");
+  }
+});
+
+odsaRouter.post("/odsa_exercise_attempts/pi", async (req, res) => {
+  const session = await requireSession(req);
+  if (!session) {
+    fail(res, 401, "LTI launch session is missing or expired.");
+    return;
+  }
+  try {
+    const result = await recordPiAttempt({
+      userId: session.userId,
+      instBookId: session.instBookId!,
+      ip: req.ip,
+      body: req.body as Record<string, unknown>,
+    });
+    try {
+      await passBack(session, result);
+    } catch (error) {
+      console.warn("[lti] passback failed after PI attempt", error);
+    }
+    const { module_result: _moduleResult, ...payload } = result;
+    res.json(payload);
+  } catch (error) {
+    console.error("[odsa] PI attempt failed", error);
     fail(res, 400, error instanceof Error ? error.message : "Exercise attempt failed.");
   }
 });
@@ -229,11 +282,178 @@ odsaRouter.post("/odsa_exercise_progresses", async (req, res) => {
   }
 });
 
-// Logging endpoints are outside the first grade-passback slice. Return success
-// so the OpenDSA client does not spam the console with 404s.
-odsaRouter.post("/odsa_user_interactions", (_req, res) => {
-  res.json({ status: "success" });
+odsaRouter.get("/course_offerings/:id/exercise_list", async (req, res) => {
+  const session = await requireSession(req);
+  if (!session) {
+    fail(res, 401, "LTI launch session is missing or expired.");
+    return;
+  }
+  const offeringId = Number(req.params.id);
+  if (!Number.isSafeInteger(offeringId) || offeringId <= 0) {
+    fail(res, 404, "Course offering not found.");
+    return;
+  }
+  try {
+    const enrollment = await prisma.courseEnrollments.findFirst({
+      where: { user_id: session.userId, course_offering_id: offeringId },
+      select: { id: true },
+    });
+    if (!enrollment) {
+      fail(res, 403, "You are not enrolled in this course offering.");
+      return;
+    }
+    const offering = await prisma.courseOfferings.findUnique({
+      where: { id: offeringId },
+      select: { inst_books: { select: { id: true }, orderBy: { id: "asc" }, take: 1 } },
+    });
+    const instBookId = offering?.inst_books[0]?.id;
+    if (!instBookId) {
+      fail(res, 404, "Course offering has no book.");
+      return;
+    }
+    const checkProficiency = req.query.check_proficiency === "true";
+    const chapters = await prisma.instChapters.findMany({
+      where: { inst_book_id: instBookId },
+      orderBy: { position: "asc" },
+      include: {
+        inst_chapter_modules: {
+          orderBy: { module_position: "asc" },
+          include: {
+            inst_sections: {
+              orderBy: { position: "asc" },
+              include: { inst_book_section_exercises: { orderBy: { id: "asc" } } },
+            },
+          },
+        },
+      },
+    });
+    const list: Record<string, string[]> = {};
+    for (const chapter of chapters) {
+      let sectionPosition = 1;
+      for (const chapterModule of chapter.inst_chapter_modules) {
+        for (const section of chapterModule.inst_sections) {
+          const position = String(sectionPosition).padStart(2, "0");
+          const title = `${String(chapter.position ?? "").padStart(2, "0")}.${String(chapterModule.module_position ?? "").padStart(2, "0")}.${position} - ${section.name}`;
+          sectionPosition += 1;
+          if (section.learning_tool || !section.gradable) continue;
+          const values = [title];
+          if (checkProficiency) {
+            const required = section.inst_book_section_exercises.find((exercise) => exercise.required) ??
+              section.inst_book_section_exercises[0];
+            if (required?.exercise_instance_id) {
+              const progress = await prisma.odsaExerciseProgresses.findFirst({
+                where: {
+                  user_id: session.userId,
+                  exercise_instance_id: required.exercise_instance_id,
+                },
+                select: { proficient_date: true },
+              });
+              if (progress?.proficient_date && progress.proficient_date.getTime() > 0) {
+                values.push("complete_flag");
+              }
+            }
+          } else {
+            const attempted = await prisma.odsaExerciseAttempts.findFirst({
+              where: { user_id: session.userId, inst_section_id: section.id },
+              select: { id: true },
+            });
+            if (attempted) values.push("attempt_flag");
+          }
+          list[String(section.id)] = values;
+        }
+      }
+    }
+    res.json({ odsa_exercise_attempts: list });
+  } catch (error) {
+    console.error("[odsa] exercise list failed", error);
+    fail(res, 400, "Unable to load exercise list.");
+  }
 });
-odsaRouter.post("/odsa_user_time_tracking", (_req, res) => {
-  res.json({ status: "success" });
+
+odsaRouter.get("/course_offerings/:id/codeworkout_progress", async (req, res) => {
+  const session = await requireSession(req);
+  if (!session) {
+    fail(res, 401, "LTI launch session is missing or expired.");
+    return;
+  }
+  const offeringId = Number(req.params.id);
+  const sectionExerciseId = Number(req.query.inst_book_section_exercise_id);
+  if (!Number.isSafeInteger(offeringId) || offeringId <= 0 || !Number.isSafeInteger(sectionExerciseId) || sectionExerciseId <= 0) {
+    fail(res, 400, "A valid course offering and exercise are required.");
+    return;
+  }
+  try {
+    const enrollment = await prisma.courseEnrollments.findFirst({
+      where: { user_id: session.userId, course_offering_id: offeringId },
+      select: { id: true },
+    });
+    if (!enrollment) {
+      fail(res, 403, "You are not enrolled in this course offering.");
+      return;
+    }
+    const sectionExercise = await prisma.instBookSectionExercises.findFirst({
+      where: {
+        id: sectionExerciseId,
+        inst_book: { course_offering_id: offeringId },
+      },
+      select: { exercise_instance_id: true },
+    });
+    if (!sectionExercise?.exercise_instance_id) {
+      res.json({ completed: false });
+      return;
+    }
+    const progress = await prisma.odsaExerciseProgresses.findFirst({
+      where: {
+        user_id: session.userId,
+        exercise_instance_id: sectionExercise.exercise_instance_id,
+      },
+      select: {
+        current_score: true,
+        highest_score: true,
+        total_correct: true,
+        proficient_date: true,
+        first_done: true,
+        last_done: true,
+      },
+    });
+    res.json(progress ?? { completed: false });
+  } catch (error) {
+    console.error("[odsa] codeworkout progress failed", error);
+    fail(res, 400, "Unable to load exercise progress.");
+  }
+});
+
+odsaRouter.post("/odsa_user_interactions", async (req, res) => {
+  const session = await requireSession(req);
+  if (!session) {
+    fail(res, 401, "LTI launch session is missing or expired.");
+    return;
+  }
+  try {
+    res.json(await recordUserInteractions({
+      userId: session.userId,
+      body: req.body as Record<string, unknown>,
+      req,
+    }));
+  } catch (error) {
+    console.error("[odsa] user interaction logging failed", error);
+    fail(res, 400, "Unable to record user interactions.");
+  }
+});
+
+odsaRouter.post("/odsa_user_time_tracking", async (req, res) => {
+  const session = await requireSession(req);
+  if (!session) {
+    fail(res, 401, "LTI launch session is missing or expired.");
+    return;
+  }
+  try {
+    res.json(await recordUserTimeTracking({
+      userId: session.userId,
+      body: req.body as Record<string, unknown>,
+    }));
+  } catch (error) {
+    console.error("[odsa] time tracking failed", error);
+    fail(res, 400, "Unable to record time tracking.");
+  }
 });
