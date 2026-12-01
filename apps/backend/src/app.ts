@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from "express";
 import { authSession, initializePassport, restoreUser } from "./auth";
 import { apiRouter } from "./routes";
 import { odsaRouter } from "./routes/odsa";
+import { externalToolRouter } from "./lti/external-tools";
 import { lti13Router } from "./lti/provider";
 import { trustProxyHops } from "./auth/sessions";
 
@@ -13,6 +14,8 @@ app.set("trust proxy", trustProxyHops);
 // Book configs can be several MB when pasted/uploaded in full.
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
+// CodeWorkout/IMS Basic Outcomes callbacks are XML, not JSON.
+app.use(express.text({ type: ["application/xml", "text/xml"], limit: "1mb" }));
 
 app.use(authSession);
 app.use(initializePassport);
@@ -24,6 +27,9 @@ app.use("/api", apiRouter);
 // LTI 1.3 (ltijs): /api/lti13/login_initiations, /api/lti13/launches,
 // /api/lti13/keys, plus the /api/lti13/session debug route.
 app.use(lti13Router);
+
+// External learning tools (CodeWorkout): launch form + inbound outcomes.
+app.use("/api", externalToolRouter);
 
 // OpenDSA's client posts to root /odsa_* paths, matching the Rails app.
 app.use(odsaRouter);

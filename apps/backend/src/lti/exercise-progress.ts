@@ -216,6 +216,73 @@ async function updateModuleScore(args: {
   };
 }
 
+/**
+ * Apply a score reported by an external LTI tool (for example CodeWorkout).
+ * The external outcome is a normalized 0..1 score, while exercise progress
+ * stores 0..100 like the Rails implementation.
+ */
+export async function applyExternalExerciseScore(args: {
+  userId: number;
+  sectionExerciseId: number;
+  score: number;
+}) {
+  const sectionExercise = await prisma.instBookSectionExercises.findUnique({
+    where: { id: args.sectionExerciseId },
+    include: { inst_section: true, inst_exercise: true },
+  });
+  if (!sectionExercise) throw new Error("Exercise not found.");
+
+  let exerciseInstanceId = sectionExercise.exercise_instance_id;
+  if (!exerciseInstanceId) {
+    if (!sectionExercise.inst_exercise_id) {
+      throw new Error("Exercise has no source exercise.");
+    }
+    const instance = await prisma.exerciseInstances.create({
+      data: {
+        inst_exercise_id: sectionExercise.inst_exercise_id,
+        context_type: "book",
+      },
+    });
+    await prisma.instBookSectionExercises.update({
+      where: { id: sectionExercise.id },
+      data: { exercise_instance_id: instance.id },
+    });
+    exerciseInstanceId = instance.id;
+  }
+
+  const progress = await findOrCreateExerciseProgress(
+    args.userId,
+    exerciseInstanceId
+  );
+  const now = new Date();
+  const score = Math.max(0, Math.min(100, args.score));
+  const highest = Math.max(number(progress.highest_score), score);
+  const threshold = number(sectionExercise.threshold) * 100;
+  const proficientDate = highest >= threshold
+    ? (isProficientDate(progress.proficient_date) ? progress.proficient_date : now)
+    : progress.proficient_date;
+
+  const updated = await prisma.odsaExerciseProgresses.update({
+    where: { id: progress.id },
+    data: {
+      current_score: Math.round(score),
+      highest_score: Math.round(highest),
+      first_done: isProficientDate(progress.first_done) ? progress.first_done : now,
+      last_done: now,
+      proficient_date: proficientDate,
+      updated_at: now,
+    },
+  });
+
+  const moduleResult = await updateModuleScore({
+    userId: args.userId,
+    instBookId: sectionExercise.inst_book_id,
+    chapterModuleId: sectionExercise.inst_section.inst_chapter_module_id,
+  });
+
+  return { progress: updated, moduleResult };
+}
+
 async function updateBookProgress(args: {
   userId: number;
   instBookId: number;

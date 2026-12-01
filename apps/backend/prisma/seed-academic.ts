@@ -34,6 +34,15 @@ export async function seedAcademic(prisma: PrismaClient) {
     name: "seed-code-workout", key: "seed-demo-key", secret: "seed-demo-secret",
     launch_url: "https://localhost:9292/lti/launch?from_collection=true",
   } });
+  // Imported OpenDSA books use the learning_tool name "code-workout".
+  // Existing admin-configured values are preserved by the empty update.
+  await prisma.learningTools.upsert({ where: { name: "code-workout" }, update: {}, create: {
+    name: "code-workout",
+    key: process.env.SEED_CODEWORKOUT_KEY || "seed-demo-key",
+    secret: process.env.SEED_CODEWORKOUT_SECRET || "seed-demo-secret",
+    launch_url: process.env.SEED_CODEWORKOUT_LAUNCH_URL ||
+      "https://localhost:9292/lti/launch?from_collection=true",
+  } });
   const lmsInstances = [];
   for (const [name, url] of [["Canvas", "https://seed-canvas.example.invalid"], ["TEXTBOOK", "seed-TEXTBOOK"]]) {
     const type = await prisma.lmsTypes.upsert({ where: { name }, update: {}, create: { name } });
