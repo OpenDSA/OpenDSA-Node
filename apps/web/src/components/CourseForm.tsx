@@ -1,5 +1,6 @@
+import { Link } from "react-router-dom";
 import { apiFetch } from "../auth/api";
-import { authFetch } from "../auth/Auth";
+import { authFetch, useAuth } from "../auth/Auth";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -18,6 +19,8 @@ async function loadOptions<T>(path: string, signal: AbortSignal): Promise<T[]> {
 }
 
 function CourseForm() {
+    const { user } = useAuth();
+    const [tokenStatus, setTokenStatus] = useState<{ instance: string; userId?: number; token: string | null; error: boolean }>({ instance: "", token: null, error: false });
     const [bookInstance, setBookInstance] = useState("");
     const [books, setBooks] = useState<Book[]>([]);
     const [organization, setOrganization] = useState("");
@@ -74,6 +77,20 @@ function CourseForm() {
         return () => controller.abort();
     }, [organization]);
 
+    useEffect(() => {
+        const controller = new AbortController();
+        if (lmsInstance) {
+            apiFetch(`/api/lms-instances/${lmsInstance}/token-status`, { signal: controller.signal })
+                .then(async response => {
+                    if (!response.ok) throw new Error();
+                    const body = await response.json();
+                    if (!controller.signal.aborted) setTokenStatus({ instance: lmsInstance, userId: user?.id, token: body.data.access_token, error: false });
+                })
+                .catch(() => { if (!controller.signal.aborted) setTokenStatus({ instance: lmsInstance, userId: user?.id, token: null, error: true }); });
+        }
+        return () => controller.abort();
+    }, [lmsInstance, user?.id]);
+
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (inFlight.current) return;
@@ -110,73 +127,104 @@ function CourseForm() {
         }
     }
 
+    const tokenChecked = Boolean(lmsInstance && tokenStatus.instance === lmsInstance && tokenStatus.userId === user?.id);
+    const savedToken = tokenChecked && !tokenStatus.error ? tokenStatus.token : null;
+
     return (
-        <form onSubmit={handleSubmit}>
+        <form className="textbook-container course-offering-form" onSubmit={handleSubmit}>
+            <p className="textbook-required">Fields marked * are required.</p>
+            {(error || optionsError || coursesError) && <p role="alert" className="course-form-error">{error || optionsError || coursesError}</p>}
             <fieldset disabled={loading || submitting} style={{ border: 0, padding: 0, margin: 0 }}>
-                <div>
-                    <label htmlFor="organization">Organization: </label>
+                <div className="textbook-field">
+                    <label htmlFor="organization">Organization<span className="required-mark" aria-hidden="true">*</span></label>
+                    <div>
                     <select id="organization" name="organization" required value={organization} onChange={event => {
                         setOrganization(event.target.value); setCourse(""); setLmsInstance("");
                     }}>
                         <option value="">Select</option>
                         {organizations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select>
-                    {(error || optionsError || coursesError) && <p>{error || optionsError || coursesError}</p>}
+                    </div>
                 </div>
-                <div>
-                    <label htmlFor="course">Course: </label>
+                <div className="textbook-field">
+                    <label htmlFor="course">Course<span className="required-mark" aria-hidden="true">*</span></label>
+                    <div>
                     <select id="course" name="course" required value={course} disabled={!organization || coursesLoading}
                         onChange={event => setCourse(event.target.value)}>
                         <option value="">Select</option>
                         {courses.map(item => <option key={item.id} value={item.id}>{item.number}: {item.name}</option>)}
                     </select>
+                    </div>
                 </div>
-                <div>
-                    <label htmlFor="term">Term: </label>
+                <div className="textbook-field">
+                    <label htmlFor="term">Term<span className="required-mark" aria-hidden="true">*</span></label>
+                    <div>
                     <select id="term" name="term" required value={term} onChange={event => setTerm(event.target.value)}>
                         <option value="">Select</option>
                         {terms.map(item => <option key={item.id} value={item.id}>{seasons[item.season] || item.season} {item.year}</option>)}
                     </select>
+                    </div>
                 </div>
-                <div>
-                    <label htmlFor="label">Label: </label>
+                <div className="textbook-field">
+                    <label htmlFor="label">Label<span className="required-mark" aria-hidden="true">*</span></label>
+                    <div>
                     <input id="label" name="label" required maxLength={255} placeholder="e.g. TR 10:00am"
                         value={label} onChange={event => setLabel(event.target.value)} />
                     <p>Write a label for each course section.</p>
+                    </div>
                 </div>
-                <div>
-                    <label htmlFor="bookInstance">Book Instance: </label>
+                <div className="textbook-field">
+                    <label htmlFor="bookInstance">Book Instance<span className="required-mark" aria-hidden="true">*</span></label>
+                    <div>
                     <select id="bookInstance" name="bookInstance" required value={bookInstance}
                         onChange={event => setBookInstance(event.target.value)}>
                         <option value="">Select</option>
                         {books.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
                     </select>
+                    </div>
                 </div>
-                <div>
-                    <label htmlFor="lmsInstance">LMS Instance: </label>
+                <div className="textbook-field">
+                    <label htmlFor="lmsInstance">LMS Instance<span className="required-mark" aria-hidden="true">*</span></label>
+                    <div>
                     <select id="lmsInstance" name="lmsInstance" required value={lmsInstance} disabled={!organization}
                         onChange={event => setLmsInstance(event.target.value)}>
                         <option value="">Select</option>
                         {lmsInstances.filter(item => item.organization_id === null || item.organization_id === Number(organization))
                             .map(item => <option key={item.id} value={item.id}>{item.url}</option>)}
                     </select>
+                    </div>
                 </div>
-                <div>
+                <div className="textbook-field">
                     <label htmlFor="lmsAccessToken">LMS Access Token: </label>
-                    <input type="password" id="lmsAccessToken" name="lmsAccessToken" disabled />
+                    <div>
+                    <span className="course-token-field">
+                        <input type="text" id="lmsAccessToken" readOnly value={savedToken ?? ""}
+                            placeholder={lmsInstance && !tokenChecked ? "Checking saved token…" : ""}
+                            className="course-token-input" />
+                        {tokenChecked && !tokenStatus.error && <span role="status" aria-label={savedToken ? "Saved LMS access token found" : "No saved LMS access token"}
+                            style={{ color: savedToken ? "#008000" : "#d00000", fontSize: "2rem", fontWeight: "bold" }}>{savedToken ? "✔" : "✖"}</span>}
+                    </span>
+                    {tokenChecked && tokenStatus.error && <p role="alert">Unable to check your saved access token. Please reload.</p>}
+                    {tokenChecked && !tokenStatus.error && !savedToken && <p>
+                        Your access token allows OpenDSA to generate the book instance in your LMS course on your behalf.
+                        First, create an LMS access token. Then go to the <Link to="/admin/lms-accesses">LMS Accesses</Link> page to add or update your access token.
+                    </p>}
+                    </div>
                 </div>
-                <div>
-                    <label htmlFor="lmsCourseId">LMS Course ID: </label>
+                <div className="textbook-field">
+                    <label htmlFor="lmsCourseId">LMS Course ID<span className="required-mark" aria-hidden="true">*</span></label>
+                    <div>
                     <input id="lmsCourseId" name="lmsCourseId" required maxLength={255} value={lmsCourseId}
                         onChange={event => setLmsCourseId(event.target.value)} />
                     <p>
                         Create a new course at the selected LMS instance and copy the course Id here
                         (e.g. Course Id of https://canvas.instructure.com/courses/1076903 is 1076903).
                     </p>
+                    </div>
                 </div>
-                <button type="submit" disabled={coursesLoading || !!optionsError || !!coursesError}>
-                    Create New Course Offering
-                </button>
+                <div className="textbook-submit"><button className="primary-button" type="submit" disabled={coursesLoading || !!optionsError || !!coursesError}>
+                    {submitting ? "Creating…" : "Create New Course Offering"}
+                </button></div>
             </fieldset>
         </form>
     );

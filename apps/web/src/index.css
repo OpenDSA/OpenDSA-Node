@@ -386,3 +386,23 @@ button {
 .navbar-signout:hover {
   color: #36a4bb;
 }
+/* Course offering form shares the textbook/account form layout. */
+.course-offering-form { max-width: 900px; margin-left: 0; margin-right: 0; }
+.course-offering-form .textbook-required { margin: 0 0 24px 180px; }
+.course-offering-form .textbook-field p {
+  color: #805b25;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  margin: 6px 0 0;
+}
+.course-offering-form input,
+.course-offering-form select { box-sizing: border-box; }
+.course-offering-form input:focus-visible,
+.course-offering-form select:focus-visible { outline: 2px solid #269bb3; outline-offset: 2px; }
+.course-offering-form select:disabled { background: #eee; color: #666; }
+.course-token-field { display: flex; align-items: center; gap: 18px; }
+.course-offering-form .course-token-input { background: #eee; color: #555; min-width: 0; }
+.course-form-error { color: #b3261e; }
+@media (max-width: 768px) {
+  .course-offering-form .textbook-required { margin-left: 0; }
+}
