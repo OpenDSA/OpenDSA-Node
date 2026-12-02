@@ -21,15 +21,15 @@ test("dragging modules moves settings across chapters and preserves the requeste
   assert.deepEqual(Object.keys(exportDraft(reordered).chapters.Trees as object), ["Trees/B", "Intro/A"]);
   assert.equal(loaded.chapters[0].modules.length, 1, "Draft transforms must not mutate their inputs");
 });
-test("new modules use defaults; duplicate output filenames and invalid structures are rejected", () => {
+test("new modules use defaults; duplicate full paths and invalid structures are rejected", () => {
   const loaded = loadDraft(source());
   const added = moveModule(loaded, "Sort/C", null, "loaded-0");
   assert.deepEqual(added.chapters[0].modules[1].config, {});
-  assert.throws(() => moveModule(loaded, "Other/A", null, "loaded-1"), /already included/);
+  assert.throws(() => moveModule(loaded, "Intro/A", null, "loaded-1"), /already included/);
   assert.throws(() => moveModule(loaded, "Intro/A", "missing", "loaded-1"), /no longer available/);
   assert.throws(() => chapterName("Intro", loaded.chapters), /unique/);
   assert.throws(() => loadDraft({ ...source(), chapters: { Bad: { "../outside": {} } } }), /Invalid module path/);
-  assert.throws(() => loadDraft({ ...source(), chapters: { A: { "Dir/A": {} }, B: { "Other/A": {} } } }), /Duplicate/);
+  assert.throws(() => loadDraft({ ...source(), chapters: { A: { "Dir/A": {} }, B: { "Dir/A": {} } } }), /Duplicate/);
   assert.throws(() => exportDraft({ ...loaded, chapters: [] }), /at least one module/);
 });
 test("offering identifiers are stripped and null sections normalize to RST defaults", () => {
@@ -66,4 +66,24 @@ test("global scoring settings reject invalid numbers before saving or downloadin
     { max_toc_depth: 0 }, { max_toc_depth: 1.5 },
   ];
   for (const options of invalid) assert.throws(() => exportDraft(loadDraft({ ...source(), ...options })));
+});
+
+test("catalog additions honor the selected insertion position and preserve source order", () => {
+  const draft = loadDraft({ ...source(), chapters: { "Z first": { "Trees/Z": {}, "Trees/A": {} }, "A second": {} } });
+  assert.deepEqual(draft.chapters.map(chapter => chapter.name), ["Z first", "A second"]);
+  const inserted = moveModule(draft, "Trees/New", null, "loaded-0", "Trees/A");
+  assert.deepEqual(inserted.chapters[0].modules.map(module => module.path), ["Trees/Z", "Trees/New", "Trees/A"]);
+  assert.deepEqual(Object.keys(exportDraft(inserted).chapters["Z first"] as object), ["Trees/Z", "Trees/New", "Trees/A"]);
+  assert.deepEqual(draft.chapters[0].modules.map(module => module.path), ["Trees/Z", "Trees/A"]);
+});
+
+test("legacy allows different module paths sharing the same output filename", () => {
+  const draft = loadDraft({ ...source(), chapters: { Java: { "PointersJava/HeapMem": {} }, CPP: { "PointersCPP/HeapMem": {} } } });
+  const exported = exportDraft(draft);
+  assert.deepEqual(Object.keys(exported.chapters.Java as object), ["PointersJava/HeapMem"]);
+  assert.deepEqual(Object.keys(exported.chapters.CPP as object), ["PointersCPP/HeapMem"]);
+  const start = loadDraft({ ...source(), chapters: { Java: { "PointersJava/HeapMem": {} }, CPP: {} } });
+  const added = moveModule(start, "PointersCPP/HeapMem", null, "loaded-1");
+  assert.equal(added.chapters[1].modules[0].path, "PointersCPP/HeapMem");
+  assert.throws(() => moveModule(added, "PointersCPP/HeapMem", null, "loaded-0"), /already included/);
 });

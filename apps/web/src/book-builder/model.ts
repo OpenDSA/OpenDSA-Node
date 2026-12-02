@@ -20,15 +20,14 @@ export function loadDraft(input: unknown): BookDraft {
   options.lang ??= "en";
   for (const key of ["inst_book_id", "last_compiled", "course_id", "LMS_url"]) delete options[key];
   const chapters: ChapterDraft[] = [];
-  const paths = new Set<string>(), files = new Set<string>();
+  const paths = new Set<string>();
   for (const [name, entries] of Object.entries(input.chapters)) {
     const checkedName = chapterName(name, chapters);
     if (!object(entries)) throw new Error(`Chapter '${name}' must contain modules.`);
     const modules = Object.entries(entries).map(([path, value]) => {
       if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").some(part => !part || part === "." || part === "..") || reserved(path)) throw new Error(`Invalid module path: ${path}`);
-      const filename = path.split("/").at(-1)!;
-      if (paths.has(path) || files.has(filename)) throw new Error(`Duplicate module/output filename: ${path}`);
-      paths.add(path); files.add(filename);
+      if (paths.has(path)) throw new Error(`Duplicate module path: ${path}`);
+      paths.add(path);
       if (value !== null && !object(value)) throw new Error(`Invalid settings for module '${path}'.`);
       const config = structuredClone(value ?? {}) as JsonObject;
       delete config.lms_module_item_id; delete config.lms_assignment_id; delete config.due_dates;
@@ -62,7 +61,7 @@ export function moveModule(draft: BookDraft, path: string, fromId: string | null
   if (!draft.chapters.some(chapter => chapter.id === toId)) throw new Error("Choose a destination chapter.");
   const source = fromId ? draft.chapters.find(chapter => chapter.id === fromId)?.modules.find(module => module.path === path) : { path, config: {} };
   if (!source) throw new Error("The dragged module is no longer available.");
-  if (!fromId && draft.chapters.some(chapter => chapter.modules.some(module => module.path.split("/").at(-1) === path.split("/").at(-1)))) throw new Error("That module or another with the same output filename is already included.");
+  if (!fromId && draft.chapters.some(chapter => chapter.modules.some(module => module.path === path))) throw new Error("That module is already included.");
   if (fromId === toId && path === beforePath) return draft;
   return { ...draft, chapters: draft.chapters.map(chapter => {
     let modules = chapter.modules.filter(module => !(chapter.id === fromId && module.path === path));

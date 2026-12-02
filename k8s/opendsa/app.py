@@ -8,6 +8,8 @@ from argparse import ArgumentParser
 from book_catalog import catalog, reference_configs
 
 app = Flask(__name__)
+# Chapter/module key order is the authored book order, not alphabetical order.
+app.json.sort_keys = False
 
 # k8s probes hit / for health before, broke once listing got disabled
 @app.route('/healthz')

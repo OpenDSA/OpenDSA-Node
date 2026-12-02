@@ -93,3 +93,20 @@
 .builder-jsav-settings { border-top: 1px solid #d8d1c7; padding-top: 10px; margin-top: 14px; }
 .builder-jsav-settings > button { margin-top: 10px; }
 .builder-jsav-settings select { margin-left: 8px; }
+
+.builder-chapter-heading .builder-chapter-toggle {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #253d45;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.builder-chapter-toggle strong { flex: initial; }
+.builder-chapter-toggle small { white-space: nowrap; }
+.builder-chapter-toggle:focus-visible { outline: 2px solid #175c91; outline-offset: 4px; }

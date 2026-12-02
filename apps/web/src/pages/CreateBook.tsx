@@ -25,6 +25,8 @@ export default function CreateBook() {
   const [languages, setLanguages] = useState<string[]>(["en"]);
   const [search, setSearch] = useState("");
   const [destination, setDestination] = useState("");
+  const [expandedChapters, setExpandedChapters] = useState<Set<string>>(() => new Set());
+  function expandChapter(id: string) { setExpandedChapters(old => new Set(old).add(id)); }
   const [newChapter, setNewChapter] = useState("");
   const [error, setError] = useState("");
   const [catalogError, setCatalogError] = useState("");
@@ -89,6 +91,7 @@ export default function CreateBook() {
   function replace(input: unknown, id: number | null = null) {
     const loaded = loadDraft(input);
     setLoadedBookId(id); setBookId(id ? String(id) : "");
+    setExpandedChapters(new Set());
     setDraft(loaded); setDestination(loaded.chapters[0]?.id ?? ""); setDirty(false); setSavedId(null); setError(""); setWarnings("");
   }
   async function load(source: "saved" | "file" | "reference", file?: File) {
@@ -159,7 +162,7 @@ export default function CreateBook() {
     try {
       const name = chapterName(newChapter, draft.chapters);
       change(old => ({ ...old, chapters: [...old.chapters, { id, name, modules: [] }] }));
-      setNewChapter(""); setDestination(id);
+      setNewChapter(""); setDestination(id); expandChapter(id);
     } catch (error) { setError(error instanceof Error ? error.message : "Invalid chapter name."); }
   }
   function startDrag(event: DragEvent, item: DragItem) {
@@ -179,7 +182,7 @@ export default function CreateBook() {
           return { ...old, chapters };
         });
       } else if (item.type === "module" && (item.from || catalog.some(module => module.path === item.path))) {
-        change(old => moveModule(old, item.path, item.from, chapterId, beforePath)); setDestination(chapterId);
+        change(old => moveModule(old, item.path, item.from, chapterId, beforePath)); setDestination(chapterId); expandChapter(chapterId);
       }
     } catch { setError("Drag a module or chapter from this book builder."); }
   }
@@ -188,7 +191,7 @@ export default function CreateBook() {
       if (index < 0 || next < 0 || next >= chapters.length) return old;
       [chapters[index], chapters[next]] = [chapters[next], chapters[index]]; return { ...old, chapters }; });
   }
-  const used = new Set(draft.chapters.flatMap(chapter => chapter.modules.map(module => module.path.split("/").at(-1))));
+  const used = new Set(draft.chapters.flatMap(chapter => chapter.modules.map(module => module.path)));
   const target = draft.chapters.some(chapter => chapter.id === destination) ? destination : draft.chapters[0]?.id ?? "";
   const filtered = catalog.filter(module => `${module.title} ${module.path}`.toLowerCase().includes(search.toLowerCase()));
   return <div className="book-builder" aria-busy={busy}>
@@ -220,35 +223,43 @@ export default function CreateBook() {
     </fieldset>
     {settingsError && <p role="alert" className="builder-warning">{settingsError} Existing tool overrides are retained.</p>}
     <BookSettings options={draft.options} disabled={busy} tools={tools} onChange={option} />
-    <h2>Book Content</h2><p className="builder-tree-legend">▤ Section · SS Slideshow · KA Khan-Academy · PE Proficiency · AE Automated Exercise · FF Frame · ET External Tool. Modified labels mark explicit settings.</p><p>Drag modules into a chapter. Drag an included module before another module or onto a chapter to move it. Drag chapter headings to reorder chapters.</p>
+    <h2>Book Content</h2><p className="builder-tree-legend">▤ Section · SS Slideshow · KA Khan-Academy · PE Proficiency · AE Automated Exercise · FF Frame · ET External Tool. Modified labels mark explicit settings.</p><p>Drag available modules into a chapter or before an included module. Click Add to append a module to the selected chapter. Click a chapter heading to expand it; drag chapter headings to reorder chapters.</p>
     <div className="builder-panes"><section aria-labelledby="included-heading" className="builder-pane"><h3 id="included-heading">Included Modules</h3>
       <div className="builder-add-chapter"><label htmlFor="chapter-name">Chapter name</label><input id="chapter-name" value={newChapter} disabled={busy} onChange={event => setNewChapter(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); addChapter(); } }} />
         <button type="button" disabled={busy} onClick={addChapter}>+ Chapter</button></div>
       {draft.chapters.length === 0 && <p>Add a chapter, then drag modules into it.</p>}
+      {draft.chapters.length > 0 && <div className="builder-item-actions">
+        <button type="button" onClick={() => setExpandedChapters(new Set(draft.chapters.map(chapter => chapter.id)))}>Expand all chapters</button>
+        <button type="button" onClick={() => setExpandedChapters(new Set())}>Collapse all chapters</button>
+      </div>}
       <ol className="builder-chapters">{draft.chapters.map((chapter, chapterIndex) => <li key={chapter.id} className="builder-chapter" onDragOver={event => event.preventDefault()} onDrop={event => drop(event, chapter.id)}>
         <div className="builder-chapter-heading" draggable={!busy} onDragStart={event => startDrag(event, { type: "chapter", id: chapter.id })}>
-          <strong>{chapter.name} {chapter.modules.some(moduleModified) && <span className="builder-override">Modified content</span>}</strong><div className="builder-item-actions">
+          <button type="button" className="builder-chapter-toggle" aria-expanded={expandedChapters.has(chapter.id)} aria-controls={`chapter-content-${chapter.id}`}
+            onClick={() => setExpandedChapters(old => { const next = new Set(old); if (next.has(chapter.id)) next.delete(chapter.id); else next.add(chapter.id); return next; })}>
+            {expandedChapters.has(chapter.id) ? "▾" : "▸"} <strong>{chapter.name}</strong> <small>({chapter.modules.length} modules)</small></button>
+          <span>{chapter.modules.some(moduleModified) && <span className="builder-override">Modified content</span>}</span><div className="builder-item-actions">
             <button type="button" disabled={busy || chapterIndex === 0} aria-label={`Move chapter ${chapter.name} up`} onClick={() => moveChapter(chapter.id, -1)}>↑</button>
             <button type="button" disabled={busy || chapterIndex === draft.chapters.length - 1} aria-label={`Move chapter ${chapter.name} down`} onClick={() => moveChapter(chapter.id, 1)}>↓</button>
             <button type="button" disabled={busy} onClick={() => { const name = window.prompt("Chapter name", chapter.name); if (name !== null) change(old => ({ ...old, chapters: old.chapters.map(item => item.id === chapter.id ? { ...item, name: chapterName(name, old.chapters, item.id) } : item) })); }}>Rename</button>
             <button type="button" disabled={busy} aria-label={`Remove chapter ${chapter.name}`} onClick={() => { if (!chapter.modules.length || window.confirm(`Remove chapter '${chapter.name}' and its selected modules from this draft?`)) change(old => ({ ...old, chapters: old.chapters.filter(item => item.id !== chapter.id) })); }}>Remove</button>
           </div></div>
-        <ol className="builder-included-modules">{chapter.modules.map((module, index) => <li key={module.path} draggable={!busy} onDragStart={event => startDrag(event, { type: "module", path: module.path, from: chapter.id })}
+        <div id={`chapter-content-${chapter.id}`} hidden={!expandedChapters.has(chapter.id)}><ol className="builder-included-modules">{chapter.modules.map((module, index) => <li key={module.path} draggable={!busy} onDragStart={event => startDrag(event, { type: "module", path: module.path, from: chapter.id })}
           onDragOver={event => event.preventDefault()} onDrop={event => drop(event, chapter.id, module.path)}>
           <div className="builder-module-heading"><span>{typeof module.config.long_name === "string" ? module.config.long_name : catalog.find(item => item.path === module.path)?.title ?? module.path}<small>{module.path}</small>{moduleModified(module) && <span className="builder-override">Modified</span>}</span>
           <div className="builder-item-actions"><button type="button" disabled={busy || index === 0} aria-label={`Move ${module.path} up`} onClick={() => change(old => moveModule(old, module.path, chapter.id, chapter.id, chapter.modules[index - 1].path))}>↑</button>
             <button type="button" disabled={busy || index === chapter.modules.length - 1} aria-label={`Move ${module.path} down`} onClick={() => change(old => moveModule(old, module.path, chapter.id, chapter.id, chapter.modules[index + 2]?.path))}>↓</button>
             <button type="button" disabled={busy} aria-label={`Remove module ${module.path}`} onClick={() => change(old => ({ ...old, chapters: old.chapters.map(item => item.id === chapter.id ? { ...item, modules: item.modules.filter(entry => entry.path !== module.path) } : item) }))}>Remove</button></div></div>
           <ModuleTree module={module} lang={lang} options={draft.options} disabled={busy} onChange={updated => change(old => ({ ...old, chapters: old.chapters.map(item => item.id === chapter.id ? { ...item, modules: item.modules.map(entry => entry.path === module.path ? updated : entry) } : item) }))} />
-        </li>)}</ol><p className="builder-drop-hint">Drop modules here to append to {chapter.name}.</p>
+        </li>)}</ol><p className="builder-drop-hint">Drop modules here to append to {chapter.name}.</p></div>
       </li>)}</ol>
     </section><section aria-labelledby="available-heading" className="builder-pane"><h3 id="available-heading">Available Modules</h3>
       <label htmlFor="module-search">Search modules</label><input id="module-search" type="search" value={search} onChange={event => setSearch(event.target.value)} />
-      <label htmlFor="target-chapter">Add to chapter</label><select id="target-chapter" value={target} onChange={event => setDestination(event.target.value)}><option value="">Select a chapter</option>{draft.chapters.map(chapter => <option key={chapter.id} value={chapter.id}>{chapter.name}</option>)}</select>
+      <label htmlFor="target-chapter">Add to chapter</label><select id="target-chapter" value={target} onChange={event => { setDestination(event.target.value); }}><option value="">Select a chapter</option>{draft.chapters.map(chapter => <option key={chapter.id} value={chapter.id}>{chapter.name}</option>)}</select>
+      <p className="builder-drop-hint">Drag a module by its heading to place it where you want, or click Add to append it to the selected chapter.</p>
       {catalogLoading && <p role="status">Loading module catalog…</p>}{catalogError && <p role="alert" className="builder-error">{catalogError}</p>}
       {!catalogLoading && !catalogError && <p>{filtered.length} modules</p>}
-      <ul className="builder-catalog">{filtered.map(module => <li key={module.path} draggable={!busy && !used.has(module.path.split("/").at(-1))} onDragStart={event => startDrag(event, { type: "module", path: module.path, from: null })}>
-        <div className="builder-module-heading"><span>{module.title}<small>{module.path}</small></span><button type="button" disabled={busy || !target || used.has(module.path.split("/").at(-1))} onClick={() => change(old => moveModule(old, module.path, null, target))}>{used.has(module.path.split("/").at(-1)) ? "Included" : "Add"}</button></div>
+      <ul className="builder-catalog">{filtered.map(module => <li key={module.path} draggable={!busy && !used.has(module.path)} onDragStart={event => startDrag(event, { type: "module", path: module.path, from: null })}>
+        <div className="builder-module-heading" title="Drag this module into an included chapter"><span><span aria-hidden="true">⠿ </span>{module.title}<small>{module.path}</small></span><button type="button" disabled={busy || !target || used.has(module.path)} onClick={() => { change(old => moveModule(old, module.path, null, target)); expandChapter(target); }}>{used.has(module.path) ? "Included" : "Add"}</button></div>
         <ModuleTree module={{ path: module.path, config: {} }} lang={lang} options={draft.options} />
       </li>)}</ul>
     </section></div>
