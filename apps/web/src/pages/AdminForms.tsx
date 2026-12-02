@@ -3,6 +3,7 @@ import {
   ReferenceInput, AutocompleteInput, SelectInput, Toolbar, SaveButton,
   required, maxLength, useRecordContext, useResourceContext,
 } from "react-admin";
+import { DeleteBookButton, DeleteOfferingButton, DeleteAdminButton } from "./AdminDeleteActions";
 import { useAuth } from "../auth/Auth";
 
 const textValidation = [required(), maxLength(255)];
@@ -80,10 +81,11 @@ function RecordInputs() {
   }
 }
 function RecordForm() {
+  const resource = useResourceContext();
   const { user } = useAuth();
   return <SimpleForm defaultValues={{ user_id: user?.id, archived: false, can_manage_course: false,
     can_manage_assignments: false, can_grade_submissions: false, can_view_other_submissions: false }}
-    toolbar={<Toolbar><SaveButton /></Toolbar>}>
+    toolbar={<Toolbar><SaveButton />{resource === "books" && <DeleteBookButton />}{resource === "course-offerings" && <DeleteOfferingButton />}{resource && !["books", "course-offerings", "learning-tools"].includes(resource) && <DeleteAdminButton />}</Toolbar>}>
     <RecordInputs />
   </SimpleForm>;
 }

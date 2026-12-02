@@ -12,13 +12,25 @@ test("admin namespace denies non-administrators and rechecks role changes on eve
   const original = prisma.users.findUnique;
   try {
     assert.equal((await fetch(base + "/api/admin/users")).status, 401);
+    const deletable = ["organizations", "terms", "courses", "users", "roles", "course-roles", "late-policies", "lms-types", "lms-instances"];
+    for (const resource of deletable) assert.equal((await fetch(`${base}/api/admin/${resource}/1`, { method: "DELETE" })).status, 401);
     for (const email of ["seed-alice@example.com", "seed-academic-instructor@example.com", "seed-academic-researcher@example.com"]) {
       const headers = await signInForTest(base, email);
       const response = await fetch(base + "/api/admin/users", { headers });
       assert.equal(response.status, 403);
       assert.deepEqual(await response.json(), { error: "Administrator access required." });
+      for (const resource of deletable) {
+        assert.equal((await fetch(`${base}/api/admin/${resource}/1/deletion`, { headers })).status, 403);
+        assert.equal((await fetch(`${base}/api/admin/${resource}/1`, { method: "DELETE", headers })).status, 403);
+      }
     }
     const administrator = await signInForTest(base, "seed-academic-admin@example.com");
+    for (const resource of deletable) {
+      const { "X-CSRF-Token": token, ...cookieOnly } = administrator;
+      assert.equal((await fetch(`${base}/api/admin/${resource}/1`, { method: "DELETE", headers: cookieOnly })).status, 403);
+      assert.equal((await fetch(`${base}/api/admin/${resource}/invalid/deletion`, { headers: administrator })).status, 400);
+      assert.equal((await fetch(`${base}/api/admin/${resource}/2147483647/deletion`, { headers: administrator })).status, 404);
+    }
     const me = await (await fetch(base + "/api/auth/me", { headers: administrator })).json();
     // Administrators can read users; edits require a CSRF token.
     assert.equal((await fetch(base + "/api/admin/users", { headers: administrator })).status, 200);
@@ -52,7 +64,10 @@ test("admin namespace denies non-administrators and rechecks role changes on eve
         assert.equal((await fetch(`${base}/api/admin/${resource}`, { method, headers: administrator })).status, editable.includes(resource) && method === "POST" ? 400 : 405);
       }
       for (const method of ["PATCH", "DELETE"]) {
-        assert.equal((await fetch(`${base}/api/admin/${resource}/1`, { method, headers: administrator })).status, (editable.includes(resource) || resource === "users" || resource === "books") && method === "PATCH" ? 400 : 405);
+        const supported = method === "PATCH"
+          ? editable.includes(resource) || resource === "users" || resource === "books"
+          : true;
+        assert.equal((await fetch(`${base}/api/admin/${resource}/1`, { method, headers: administrator })).status, supported ? 400 : 405);
       }
       assert.equal((await fetch(`${base}/api/admin/${resource}/2147483647`, { headers: administrator })).status, 404);
       assert.equal((await fetch(`${base}/api/admin/${resource}/invalid`, { headers: administrator })).status, 400);

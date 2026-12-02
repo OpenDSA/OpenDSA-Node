@@ -1,3 +1,4 @@
+import { deletableAdminResources, deleteAdminRecord, previewAdminDeletion } from "../services/delete-admin-record";
 import { Router, type Request } from "express";
 import { requireAuthentication, requireAdministrator, requireCsrf } from "../auth";
 import { Prisma } from "@prisma/client";
@@ -6,6 +7,9 @@ import { lmsInstanceAdminSelect } from "../services/lms-instance-config";
 import { editableAdminResources, saveAdminRecord, adminRecordError } from "../services/admin-records";
 import { prisma } from "../db";
 import { cloneBook } from "../services/clone-book";
+import { deleteOffering, previewOfferingDeletion } from "../services/delete-offering";
+import { deleteBook, previewBookDeletion } from "../services/delete-book";
+import { BookCompileError } from "../course_creation/compile_book";
 
 export const adminRouter = Router();
 adminRouter.use((_req, res, next) => { res.set("Cache-Control", "no-store"); next(); });
@@ -221,6 +225,75 @@ adminRouter.delete("/learning-tools/:id", requireCsrf, async (req, res, next) =>
   }
 });
 
+function deletionRecordId(value: unknown) {
+  return /^[1-9]\d*$/.test(String(value)) && Number(value) <= 2147483647 ? Number(value) : null;
+}
+for (const resource of deletableAdminResources) {
+  adminRouter.get(`/${resource}/:id/deletion`, async (req, res, next) => {
+    const id = deletionRecordId(req.params.id);
+    if (!id) { res.status(400).json({ error: "Invalid record ID." }); return; }
+    try { res.json({ data: await previewAdminDeletion(resource, id) }); }
+    catch (error) { const result = adminRecordError(error); if (result) { res.status(result.status).json({ error: result.error }); return; } next(error); }
+  });
+  adminRouter.delete(`/${resource}/:id`, requireCsrf, async (req, res, next) => {
+    const id = deletionRecordId(req.params.id);
+    if (!id) { res.status(400).json({ error: "Invalid record ID." }); return; }
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body) || Object.keys(req.body).some(key => key !== "confirm_id") || req.body.confirm_id !== String(id)) {
+      res.status(400).json({ error: "Confirm deletion by providing the exact record ID as confirm_id." }); return;
+    }
+    try { res.json({ data: await deleteAdminRecord(resource, id) }); }
+    catch (error) {
+      if (error instanceof BookCompileError) { res.status(error.status).json({ error: error.message }); return; }
+      const result = adminRecordError(error); if (result) { res.status(result.status).json({ error: result.error }); return; } next(error);
+    }
+  });
+}
+
+adminRouter.get("/books/:id/deletion", async (req, res, next) => {
+  const id = deletionRecordId(req.params.id);
+  if (!id) { res.status(400).json({ error: "Invalid book ID." }); return; }
+  try { res.json({ data: await previewBookDeletion(id) }); }
+  catch (error) {
+    const result = adminRecordError(error);
+    if (result) { res.status(result.status).json({ error: result.error }); return; }
+    next(error);
+  }
+});
+adminRouter.delete("/books/:id", requireCsrf, async (req, res, next) => {
+  const id = deletionRecordId(req.params.id);
+  if (!id) { res.status(400).json({ error: "Invalid book ID." }); return; }
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body) ||
+      Object.keys(req.body).some(key => key !== "confirm_id") || req.body.confirm_id !== String(id)) {
+    res.status(400).json({ error: "Confirm deletion by providing the exact book ID as confirm_id." }); return;
+  }
+  try { const deleted = await deleteBook(id); res.json({ data: { id: deleted.id, title: deleted.title } }); }
+  catch (error) {
+    if (error instanceof BookCompileError) { res.status(error.status).json({ error: error.message }); return; }
+    const result = adminRecordError(error);
+    if (result) { res.status(result.status).json({ error: result.error }); return; }
+    next(error);
+  }
+});
+
+adminRouter.get("/course-offerings/:id/deletion", async (req, res, next) => {
+  const id = deletionRecordId(req.params.id);
+  if (!id) { res.status(400).json({ error: "Invalid offering ID." }); return; }
+  try { res.json({ data: await previewOfferingDeletion(id) }); }
+  catch (error) { const result = adminRecordError(error); if (result) { res.status(result.status).json({ error: result.error }); return; } next(error); }
+});
+adminRouter.delete("/course-offerings/:id", requireCsrf, async (req, res, next) => {
+  const id = deletionRecordId(req.params.id);
+  if (!id) { res.status(400).json({ error: "Invalid offering ID." }); return; }
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body) || Object.keys(req.body).some(key => key !== "confirm_id") || req.body.confirm_id !== String(id)) {
+    res.status(400).json({ error: "Confirm deletion by providing the exact offering ID as confirm_id." }); return;
+  }
+  try { const deleted = await deleteOffering(id); res.json({ data: { id: deleted.id, label: deleted.label } }); }
+  catch (error) {
+    if (error instanceof BookCompileError) { res.status(error.status).json({ error: error.message }); return; }
+    const result = adminRecordError(error); if (result) { res.status(result.status).json({ error: result.error }); return; } next(error);
+  }
+});
+
 adminRouter.post("/books/:id/clone", requireCsrf, async (req, res, next) => {
   if (!/^[1-9]\d*$/.test(String(req.params.id)) || Number(req.params.id) > 2147483647) {
     res.status(400).json({ error: "Invalid record ID." }); return;
@@ -353,7 +426,11 @@ for (const resource of ["organizations", "terms", "courses", "course-offerings",
   });
   adminRouter.all([`/${resource}`, `/${resource}/:id`], (_req, res) => {
     const editable = (editableAdminResources as readonly string[]).includes(resource);
-    res.set("Allow", _req.params.id ? (resource === "learning-tools" ? "GET, HEAD, PATCH, DELETE" : editable || resource === "users" || resource === "books" ? "GET, HEAD, PATCH" : "GET, HEAD") :
-      (editable ? "GET, HEAD, POST" : "GET, HEAD")).status(405).json({ error: "This operation is not supported." });
+    const methods = ["GET", "HEAD"];
+    if (_req.params.id) {
+      if (editable || resource === "users" || resource === "books") methods.push("PATCH");
+      if (resource === "learning-tools" || resource === "books" || resource === "course-offerings" || (deletableAdminResources as readonly string[]).includes(resource)) methods.push("DELETE");
+    } else if (editable) methods.push("POST");
+    res.set("Allow", methods.join(", ")).status(405).json({ error: "This operation is not supported." });
   });
 }

@@ -10,6 +10,7 @@ import { useState, type ReactNode } from "react";
 import { LearningToolsList, LearningToolShow } from "./AdminLearningTools";
 import { AdminCreate, AdminEdit, seasons } from "./AdminForms";
 import { CloneBookButton } from "./AdminBookActions";
+import { DeleteBookButton, DeleteOfferingButton, DeleteAdminButton } from "./AdminDeleteActions";
 import AdminBookUpload, { UpdateBookConfigButton } from "./AdminBookUpload";
 import { NavLink, Link, Route, useNavigate } from "react-router-dom";
 import "./admin.css";
@@ -70,7 +71,7 @@ async function write(resource: string, data: Record<string, unknown>, id?: strin
   return withoutSecrets(resource, body);
 }
 const unsupported = async (): Promise<never> => { throw new Error("This operation is not supported."); };
-// Only resources with an implemented delete endpoint can be deleted.
+// Books and offerings use a separate typed-confirmation flow; generic deletion is limited to these resources.
 async function remove<RecordType extends RaRecord>(resource: string, params: DeleteParams<RecordType>): Promise<DeleteResult<RecordType>> {
   if (resource !== "learning-tools" && (resource !== "lms-accesses" || !adminFeatures.lmsAccessDelete)) return unsupported();
   const response = await authFetch(`/api/admin/${resource}/${encodeURIComponent(params.id)}`, { method: "DELETE" });
@@ -154,11 +155,11 @@ function OrganizationsList() {
       <TextField source="id" /><TextField source="name" /><TextField source="abbreviation" />
       <DateField source="created_at" />
       <EditButton />
-    </Datagrid>
+    <DeleteAdminButton /></Datagrid>
   </AdminList>;
 }
 function OrganizationShow() {
-  return <Show><SimpleShowLayout>
+  return <Show actions={<TopToolbar><ListButton /><EditButton /><DeleteAdminButton /></TopToolbar>}><SimpleShowLayout>
     <TextField source="id" /><TextField source="name" /><TextField source="abbreviation" />
     <TextField source="slug" /><DateField source="created_at" />
   </SimpleShowLayout><OrganizationRelated /></Show>;
@@ -169,11 +170,11 @@ function TermsList() {
       <TextField source="id" /><TextField source="slug" sortable={false} label="Term" />
       <TextField source="year" /><DateField source="starts_on" /><DateField source="ends_on" />
       <EditButton />
-    </Datagrid>
+    <DeleteAdminButton /></Datagrid>
   </AdminList>;
 }
 function TermShow() {
-  return <Show><SimpleShowLayout>
+  return <Show actions={<TopToolbar><ListButton /><EditButton /><DeleteAdminButton /></TopToolbar>}><SimpleShowLayout>
     <TextField source="id" /><TextField source="slug" label="Term" /><SelectField source="season" choices={seasons} />
     <TextField source="year" /><DateField source="starts_on" /><DateField source="ends_on" />
   </SimpleShowLayout><TermRelated /></Show>;
@@ -184,11 +185,11 @@ function CoursesList() {
       <TextField source="id" /><TextField source="number" /><TextField source="name" />
       <TextField source="organization.name" label="Organization" sortable={false} />
       <EditButton />
-    </Datagrid>
+    <DeleteAdminButton /></Datagrid>
   </AdminList>;
 }
 function CourseShow() {
-  return <Show><SimpleShowLayout>
+  return <Show actions={<TopToolbar><ListButton /><EditButton /><DeleteAdminButton /></TopToolbar>}><SimpleShowLayout>
     <TextField source="id" /><TextField source="number" /><TextField source="name" />
     <ReferenceField source="organization_id" reference="organizations" label="Organization" link="show" emptyText="—"><TextField source="name" /></ReferenceField>
     <ReferenceField source="user_id" reference="users" label="Owner" link="show" emptyText="—"><TextField source="email" /></ReferenceField><TextField source="slug" />
@@ -203,12 +204,12 @@ function OfferingsList() {
       <TextField source="course.name" label="Course" sortable={false} />
       <TextField source="term.slug" label="Term" sortable={false} />
       <TextField source="lms_course_num" label="LMS course number" /><BooleanField source="archived" />
-      <EditButton />
+      <EditButton /><DeleteOfferingButton />
     </Datagrid>
   </AdminList>;
 }
 function OfferingShow() {
-  return <Show><SimpleShowLayout>
+  return <Show actions={<TopToolbar><ListButton /><EditButton /><DeleteOfferingButton /></TopToolbar>}><SimpleShowLayout>
     <TextField source="id" /><TextField source="label" />
     <ReferenceField source="course_id" reference="courses" label="Course" link="show" emptyText="—"><TextField source="name" /></ReferenceField>
     <ReferenceField source="term_id" reference="terms" label="Term" link="show" emptyText="—"><TextField source="slug" /></ReferenceField>
@@ -230,14 +231,14 @@ function BooksList() {
         <TextField source="user.email" label="Owner" sortable={false} />
         <TextField source="course_offering.label" label="Offering" sortable={false} />
         <DateField source="last_compiled" showTime emptyText="Not compiled" />
-        <EditButton /><CloneBookButton /><UpdateBookConfigButton />
+        <EditButton /><CloneBookButton /><UpdateBookConfigButton /><DeleteBookButton />
       </Datagrid>
     </AdminList>
   </div>
   )
 }
 function BookShow() {
-  return <Show actions={<TopToolbar><ListButton /><EditButton /><CloneBookButton /><UpdateBookConfigButton /></TopToolbar>}><SimpleShowLayout>
+  return <Show actions={<TopToolbar><ListButton /><EditButton /><CloneBookButton /><UpdateBookConfigButton /><DeleteBookButton /></TopToolbar>}><SimpleShowLayout>
     <TextField source="id" /><TextField source="title" /><TextField source="desc" label="Description" />
     <BooleanField source="template" /><SelectField source="book_type" choices={[{ id: 0, name: "Complete" }, { id: 1, name: "Exercises" }]} emptyText="—" />
     <ReferenceField source="user_id" reference="users" label="Owner" link="show" emptyText="—"><TextField source="email" /></ReferenceField>
@@ -253,11 +254,11 @@ function UsersList() {
       <TextField source="last_name" /><TextField source="global_role.name" label="Role" sortable={false} />
       <DateField source="created_at" showTime /><DateField source="current_sign_in_at" label="Latest sign-in" showTime />
       <NumberField source="sign_in_count" /><EditButton />
-    </Datagrid>
+    <DeleteAdminButton /></Datagrid>
   </AdminList>;
 }
 function UserShow() {
-  return <Show><SimpleShowLayout>
+  return <Show actions={<TopToolbar><ListButton /><EditButton /><DeleteAdminButton /></TopToolbar>}><SimpleShowLayout>
     <TextField source="id" /><TextField source="email" /><TextField source="first_name" />
     <TextField source="last_name" /><ReferenceField source="global_role_id" reference="roles" label="Role" link="show" emptyText="—"><TextField source="name" /></ReferenceField><TextField source="time_zone_id" />
     <DateField source="created_at" showTime /><DateField source="updated_at" showTime />
@@ -277,7 +278,7 @@ function UserEdit() {
     redirect("show", "users", data.id);
     await refresh();
   } }}>
-    <SimpleForm toolbar={<Toolbar><SaveButton /></Toolbar>}>
+    <SimpleForm toolbar={<Toolbar><SaveButton /><DeleteAdminButton /></Toolbar>}>
       <TextInput source="first_name" validate={maxLength(255)} />
       <TextInput source="last_name" validate={maxLength(255)} />
       <TextInput source="email" type="email" validate={[required(), email(), maxLength(255)]} />
@@ -292,11 +293,11 @@ function RolesList() {
     <Datagrid rowClick="show" bulkActionButtons={false}>
       <TextField source="id" /><TextField source="name" /><BooleanField source="builtin" />
       <BooleanField source="can_manage_all_courses" /><BooleanField source="can_edit_system_configuration" />
-    </Datagrid>
+    <DeleteAdminButton /></Datagrid>
   </AdminList>;
 }
 function RoleShow() {
-  return <Show actions={false}><SimpleShowLayout>
+  return <Show actions={<TopToolbar><ListButton /><DeleteAdminButton /></TopToolbar>}><SimpleShowLayout>
     <TextField source="id" /><TextField source="name" /><BooleanField source="builtin" />
     <BooleanField source="can_manage_all_courses" /><BooleanField source="can_edit_system_configuration" />
   </SimpleShowLayout></Show>;
@@ -306,10 +307,10 @@ function CourseRolesList() {
     <TextField source="id" /><TextField source="name" /><BooleanField source="builtin" />
     <BooleanField source="can_manage_course" /><BooleanField source="can_manage_assignments" />
     <BooleanField source="can_grade_submissions" /><BooleanField source="can_view_other_submissions" /><EditButton />
-  </Datagrid></AdminList>;
+  <DeleteAdminButton /></Datagrid></AdminList>;
 }
 function CourseRoleShow() {
-  return <Show><SimpleShowLayout><TextField source="id" /><TextField source="name" /><BooleanField source="builtin" />
+  return <Show actions={<TopToolbar><ListButton /><EditButton /><DeleteAdminButton /></TopToolbar>}><SimpleShowLayout><TextField source="id" /><TextField source="name" /><BooleanField source="builtin" />
     <BooleanField source="can_manage_course" /><BooleanField source="can_manage_assignments" />
     <BooleanField source="can_grade_submissions" /><BooleanField source="can_view_other_submissions" />
   </SimpleShowLayout></Show>;
@@ -317,26 +318,26 @@ function CourseRoleShow() {
 function LatePoliciesList() {
   return <AdminList searchPlaceholder="Policy name" sort={{ field: "name", order: "ASC" }}><Datagrid rowClick="show" bulkActionButtons={false}>
     <TextField source="id" /><TextField source="name" /><NumberField source="late_days" /><NumberField source="late_percent" /><EditButton />
-  </Datagrid></AdminList>;
+  <DeleteAdminButton /></Datagrid></AdminList>;
 }
 function LatePolicyShow() {
-  return <Show><SimpleShowLayout><TextField source="id" /><TextField source="name" />
+  return <Show actions={<TopToolbar><ListButton /><EditButton /><DeleteAdminButton /></TopToolbar>}><SimpleShowLayout><TextField source="id" /><TextField source="name" />
     <NumberField source="late_days" /><NumberField source="late_percent" />
   </SimpleShowLayout></Show>;
 }
 function LmsTypesList() {
   return <AdminList searchPlaceholder="LMS type name" sort={{ field: "name", order: "ASC" }}><Datagrid rowClick="show" bulkActionButtons={false}>
     <TextField source="id" /><TextField source="name" /><EditButton />
-  </Datagrid></AdminList>;
+  <DeleteAdminButton /></Datagrid></AdminList>;
 }
-function LmsTypeShow() { return <Show><SimpleShowLayout><TextField source="id" /><TextField source="name" /></SimpleShowLayout></Show>; }
+function LmsTypeShow() { return <Show actions={<TopToolbar><ListButton /><EditButton /><DeleteAdminButton /></TopToolbar>}><SimpleShowLayout><TextField source="id" /><TextField source="name" /></SimpleShowLayout></Show>; }
 function LmsInstancesList() {
   return <AdminList searchPlaceholder="Instance URL" sort={{ field: "url", order: "ASC" }}><Datagrid rowClick="show" bulkActionButtons={false}>
     <TextField source="id" /><TextField source="url" /><TextField source="lms_type_id" /><TextField source="organization_id" /><TextField source="client_id" /><EditButton />
-  </Datagrid></AdminList>;
+  <DeleteAdminButton /></Datagrid></AdminList>;
 }
 function LmsInstanceShow() {
-  return <Show><SimpleShowLayout><TextField source="id" /><TextField source="url" />
+  return <Show actions={<TopToolbar><ListButton /><EditButton /><DeleteAdminButton /></TopToolbar>}><SimpleShowLayout><TextField source="id" /><TextField source="url" />
     <ReferenceField source="lms_type_id" reference="lms-types" label="LMS Type" link="show" emptyText="—"><TextField source="name" /></ReferenceField>
     <ReferenceField source="organization_id" reference="organizations" label="Organization" link="show" emptyText="—"><TextField source="name" /></ReferenceField>
     <TextField source="consumer_key" /><TextField source="client_id" /><TextField source="issuer" />
