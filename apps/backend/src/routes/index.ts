@@ -1,3 +1,4 @@
+import { browseCoursesRouter } from "./browse-courses";
 import { authRouter } from "../auth";
 import { Router } from "express";
 import { prisma } from "../db";
@@ -34,6 +35,7 @@ apiRouter.use("/admin/lms-accesses", lmsAccessesRouter);
 apiRouter.use("/admin", adminRouter);
 
 // Add router files for each endpoint group here.
+apiRouter.use(browseCoursesRouter);
 apiRouter.use(courseOptionsRouter);
 apiRouter.use(courseOfferingsRouter);
 apiRouter.use(instBooksRouter);

@@ -44,7 +44,7 @@ function App() {
           <Route path="/signup" element={<Signup />} />
           <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
           <Route path="/" element={<Home />} />
-          <Route path="/courses" element={<BrowseCourses />} />
+          <Route path="/courses" element={<RequireAuth><BrowseCourses /></RequireAuth>} />
           <Route path="/courses/new" element={<RequireAuth instructor><CreateCourse /></RequireAuth>} />
           <Route path="/course-offerings/:id" element={<RequireAuth><CourseOffering /></RequireAuth>} />
           <Route path="/books/new" element={<RequireAuth instructor><CreateBook /></RequireAuth>} />
