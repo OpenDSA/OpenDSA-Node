@@ -1,3 +1,4 @@
+import { BookConfigError, validateBookConfig } from "./book-config-validation";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { expandBookConfig, Simple2FullError } from "../course_creation/compile-config";
@@ -6,12 +7,7 @@ import { expandBookConfig, Simple2FullError } from "../course_creation/compile-c
 // Book Config Import / Persistence
 // ============================================================================
 
-export class BookConfigError extends Error {
-  constructor(public readonly status: number, message: string) {
-    super(message);
-    this.name = "BookConfigError";
-  }
-}
+export { BookConfigError } from "./book-config-validation";
 
 export interface ImportBookConfigOptions {
   userId: number;
@@ -609,9 +605,7 @@ async function persistSectionExercises(
 // ============================================================================
 
 function requireConfigObject(config: unknown): Record<string, unknown> {
-  if (!isPlainObject(config)) {
-    throw new BookConfigError(400, "config must be a JSON object.");
-  }
+  validateBookConfig(config);
   return config;
 }
 

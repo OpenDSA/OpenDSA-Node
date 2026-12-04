@@ -79,33 +79,33 @@ export async function expandBookConfig(
       ? AbortSignal.timeout(options.timeoutMs)
       : AbortSignal.timeout(DEFAULT_EXPAND_TIMEOUT_MS);
 
-  let response: Response;
   try {
-    response = await fetch(options.simple2fullApiLink, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: formBody.toString(),
-      signal,
-    });
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      (error.name === "TimeoutError" || error.name === "AbortError")
-    ) {
+    let response: Response;
+    try {
+      response = await fetch(options.simple2fullApiLink, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: formBody.toString(),
+        signal,
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError")
+      ) {
+        throw new Simple2FullError(
+          502,
+          `OpenDSA simple2full timed out after ${options.timeoutMs ?? DEFAULT_EXPAND_TIMEOUT_MS} ms.`
+        );
+      }
       throw new Simple2FullError(
         502,
-        `OpenDSA simple2full timed out after ${options.timeoutMs ?? DEFAULT_EXPAND_TIMEOUT_MS} ms.`
+        `Unable to reach the OpenDSA simple2full service: ${
+          error instanceof Error ? error.message : String(error)
+        }`
       );
     }
-    throw new Simple2FullError(
-      502,
-      `Unable to reach the OpenDSA simple2full service: ${
-        error instanceof Error ? error.message : String(error)
-      }`
-    );
-  }
 
-  try {
     if (!response.ok) {
       const errorText = await response.text().catch(() => "");
       throw new Simple2FullError(

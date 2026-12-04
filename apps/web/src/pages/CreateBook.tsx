@@ -1,3 +1,4 @@
+import { readBookConfigFile } from "../book-builder/upload";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../auth/api";
@@ -100,9 +101,7 @@ export default function CreateBook() {
     try {
       if (source === "file") {
         if (!file) return;
-        if (file.size > 10 * 1024 * 1024) throw new Error("Choose a JSON file smaller than 10 MB.");
-        let json: unknown;
-        try { json = JSON.parse(await file.text()); } catch { throw new Error("The selected file is not valid JSON."); }
+        const json = await readBookConfigFile(file);
         replace(json);
       } else if (source === "reference") {
         if (!reference) return;

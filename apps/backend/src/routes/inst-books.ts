@@ -84,8 +84,7 @@ function sendImportError(res: Response, error: unknown) {
   }
 
   console.error("[book import]", error);
-  const message = error instanceof Error ? error.message : String(error);
-  res.status(500).json({ error: message });
+  res.status(500).json({ error: "Unable to import the book configuration. Please retry." });
 }
 
 function readConfig(req: { body?: unknown }): unknown {

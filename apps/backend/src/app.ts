@@ -41,6 +41,6 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   // Do not log request/parser errors: they may contain submitted credentials.
   const status = "status" in err && typeof err.status === "number" ? err.status : 500;
   res.status(status).json({
-    error: status === 400 ? "Invalid request body." : "Internal Server Error",
+    error: status === 400 ? "Invalid request body." : status === 413 ? "The request exceeds the 10 MB size limit." : "Internal Server Error",
   });
 });

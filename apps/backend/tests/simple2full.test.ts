@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -142,6 +142,7 @@ test("expandBookConfig reports a timeout", async () => {
         error.status === 502 &&
         error.message.includes("timed out after 50 ms")
     );
+    assert.deepEqual(await readdir(path.join(directory, "config/temp")), [], "Timed-out requests must remove temporary input files");
   } finally {
     restoreFetch();
     await rm(directory, { recursive: true, force: true });

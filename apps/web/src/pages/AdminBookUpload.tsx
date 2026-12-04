@@ -1,3 +1,4 @@
+import { readBookConfigFile } from "../book-builder/upload";
 import React, { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button, useGetOne, useNotify, useRefresh, useRecordContext, type RaRecord } from "react-admin";
@@ -27,11 +28,7 @@ export default function AdminBookUpload() {
     if (inFlight.current || !file || (updating && !book) || !validId) return;
     inFlight.current = true; setSaving(true); setError("");
     try {
-      if (file.size > 10 * 1024 * 1024) throw new Error("Choose a JSON configuration smaller than 10 MB.");
-      let config: unknown;
-      try { config = JSON.parse(await file.text()); }
-      catch { throw new Error("The selected file is not valid JSON."); }
-      if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("The configuration must be a JSON object.");
+      const config = await readBookConfigFile(file);
       const body = JSON.stringify({ config });
       if (new Blob([body]).size > 10 * 1024 * 1024) throw new Error("The configuration exceeds the 10 MB request limit.");
       const message = updating
