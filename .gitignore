@@ -216,3 +216,61 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Node stuff
+
+# Dependencies
+node_modules/
+apps/*/node_modules/
+.pnp
+.pnp.js
+
+# Production / Compiled outputs
+dist/
+apps/*/dist/
+build/
+apps/*/build/
+
+# Local Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+
+# Logs & Debugging
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+
+# Editor & OS Artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+
+*.sln
+*.sw?
+
+# Testing & Coverage
+coverage/
+*.lcov
+.nyc_output/
+
+# Cache directories
+.eslintcache
+.stylelintcache
+.turbo/
+
+# Discovery k8s secrets (real values, never commit)
+k8s/10-secrets.yaml
+k8s/11-registry-secret.yaml
+k8s/12-auth-secret.yaml
+
+# Local book-compile config handoff (mimics the k8s emptyDir). Generated
+# JSON ends up here at runtime; disposable.
+.opendsa-shared/

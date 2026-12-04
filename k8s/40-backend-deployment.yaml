@@ -1,0 +1,142 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: 91762f26-opendsanode
+spec:
+  # 1 replica, not 2: backend and opendsa share an emptyDir (see volumes
+  # below) for the book-compile config handoff - Discovery's only
+  # StorageClass is ReadWriteOnce, so this pairing can't be split across
+  # multiple pods/replicas without each replica having its own
+  # inconsistent copy of compiled book content. Revisit if that becomes a
+  # real problem.
+  replicas: 1
+  # ceph-rbd is ReadWriteOnce, and opendsa-books below is mounted from it - the
+  # default RollingUpdate strategy brings up the new pod before killing the old
+  # one, which means two pods trying to attach the same RWO volume at once
+  # (multi-attach error, stuck rollout). Recreate terminates the old pod fully
+  # first, so there's a few seconds of downtime on deploy instead of a hang.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      imagePullSecrets:
+        - name: opendsa-registry
+      volumes:
+        - name: opendsa-shared
+          emptyDir: {}
+        - name: opendsa-books
+          persistentVolumeClaim:
+            claimName: opendsa-books
+      containers:
+        - name: backend
+          image: container.cs.vt.edu/jaden/opendsa-node/backend:browse-2281f6c
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: NODE_ENV
+              value: production
+            # Direct ingress -> backend path; ingress must overwrite forwarded headers.
+            - name: TRUST_PROXY_HOPS
+              value: "1"
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: opendsa-auth
+                  key: SESSION_SECRET
+            - name: PASSWORD_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: opendsa-auth
+                  key: PASSWORD_PEPPER
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: opendsa-db-credentials
+                  key: DATABASE_URL
+            # Book-compile config handoff to the opendsa sidecar (same
+            # Pod, so localhost - no Service hop needed). The backend
+            # always writes to $OPENDSA_SHARED_DIR/config/temp/<file>.json;
+            # see the volumeMounts below for how this lines up with
+            # opendsa's own CWD-relative "config/temp/<file>.json" lookup.
+            - name: OPENDSA_SHARED_DIR
+              value: /mnt/opendsa-shared
+            - name: CONFIG_API_LINK
+              value: http://localhost:8080/api/configure/
+            - name: BOOKS_PUBLIC_URL
+              value: https://91762f26-opendsanode.discovery.cs.vt.edu/Books
+          volumeMounts:
+            - name: opendsa-shared
+              mountPath: /mnt/opendsa-shared
+          # Only /api/health is wired to probes - a transient DB hiccup
+          # shouldn't crash loop an otherwise-healthy Express process.
+          # Check /api/health/db manually (see k8s/README.md) instead.
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+        - name: opendsa
+          image: container.cs.vt.edu/jaden/opendsa-node/opendsa:admin-books-9f01883
+          ports:
+            - containerPort: 8080
+          volumeMounts:
+            # subPath projects just the volume's internal "config/temp"
+            # subdirectory onto /opendsa/config/temp, instead of masking
+            # all of /opendsa/config (which ships pre-built templates
+            # opendsa needs for compiling). The backend container writes
+            # under opendsa-shared's root at "config/temp/<file>.json"
+            # (via OPENDSA_SHARED_DIR above), which is exactly this
+            # subPath - so both containers see the same file at
+            # "config/temp/<file>.json" relative to their own mount.
+            - name: opendsa-shared
+              mountPath: /opendsa/config/temp
+              subPath: config/temp
+            # no subPath here - nothing in the opendsa image ships content at
+            # this path already, so mounting the whole pvc root is safe
+            - name: opendsa-books
+              mountPath: /opendsa/Books
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          # Placeholder sizing - book compiles run as a subprocess inside
+          # this container and could be CPU/memory heavy; tune based on
+          # real usage.
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
