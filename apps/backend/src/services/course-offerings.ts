@@ -1,3 +1,16 @@
+// AI-ASSISTED
+// Date: 10-26-2026
+// Developer: Sunjeet Nakkala
+// Model: gpt-oss-120b
+// Prompt: "Wire course-offering creation to Prisma and connect the
+// saved offering to the existing book-cloning and generation services."
+// Modifications: Matched legacy offering-reuse behavior, enrolled the creator
+// as instructor, separated saving from generation, and retrieved credentials
+// for the signed-in user and selected LMS instance.
+// Reason: Support the instructor form and existing generation workflow.
+// Scope: Database/API integration and generation handoff; underlying LTI
+// and Canvas services include work by other contributors.
+
 import { generateCourse } from "../course_creation/generate_course";
 import { getCompileConfig } from "../course_creation/config";
 import { Prisma } from "@prisma/client";

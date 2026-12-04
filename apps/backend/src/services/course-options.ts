@@ -15,7 +15,7 @@ export const courseOptions = {
     orderBy: [{ starts_on: "desc" }, { id: "asc" }],
   }),
   bookInstances: () => prisma.instBooks.findMany({
-    select: { id: true, title: true, desc: true, template: true, course_offering_id: true },
+    select: { id: true, title: true, created_at: true, desc: true, template: true, course_offering_id: true },
     orderBy: [{ title: "asc" }, { id: "asc" }],
   }),
   lmsInstances: () => prisma.lmsInstances.findMany({

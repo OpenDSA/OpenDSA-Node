@@ -1,10 +1,11 @@
+import { bookOptionLabel } from "../utils/book-label";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../auth/api";
 import { authFetch, useAuth } from "../auth/Auth";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-interface Book { id: number; title: string }
+interface Book { id: number; title: string; created_at: string | null }
 interface Organization { id: number; name: string }
 interface Course { id: number; name: string; number: string; organization_id: number }
 interface Term { id: number; season: number; year: number }
@@ -179,7 +180,7 @@ function CourseForm() {
                     <select id="bookInstance" name="bookInstance" required value={bookInstance}
                         onChange={event => setBookInstance(event.target.value)}>
                         <option value="">Select</option>
-                        {books.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+                        {books.map(item => <option key={item.id} value={item.id}>{bookOptionLabel(item)}</option>)}
                     </select>
                     </div>
                 </div>

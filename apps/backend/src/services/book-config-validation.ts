@@ -1,3 +1,15 @@
+// AI-ASSISTED
+// Date: 11-30-2026
+// Developer: Sunjeet Nakkala
+// Model: gpt-oss-120b
+// Prompt: "Test and harden configuration uploads so malformed JSON
+// and invalid configuration data fail without changing database records."
+// Modifications: Added structural, scoring, path, nesting, and value checks;
+// retained legacy handling of different paths with matching filenames.
+// Reason: Reject invalid input before compiler execution or database writes.
+// Related work: Frontend file parsing, import error handling,
+// temporary-file cleanup, and upload regression tests.
+
 export class BookConfigError extends Error {
   constructor(public readonly status: number, message: string) { super(message); this.name = "BookConfigError"; }
 }

@@ -1,3 +1,4 @@
+import { bookOptionLabel } from "../utils/book-label";
 import { apiFetch } from "../auth/api";
 /*
  * AI Assistance Disclosure:
@@ -48,7 +49,7 @@ function CreateTextbook() {
           term: terms.map((item: { id: number; season: number; year: number }) => ({
             id: item.id, label: `${seasons[item.season] || item.season} ${item.year}`,
           })),
-          bookInstance: books.map((item: { id: number; title: string }) => ({ id: item.id, label: item.title })),
+          bookInstance: books.map((item: { id: number; title: string; created_at: string | null }) => ({ id: item.id, label: bookOptionLabel(item) })),
         });
         setCourses(courseOptions);
       }).catch(() => {

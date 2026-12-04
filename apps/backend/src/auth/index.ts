@@ -1,3 +1,14 @@
+// AI-ASSISTED
+// Date: 10-30-2026
+// Developer: Sunjeet Nakkala
+// Model: gpt-oss-120b
+// Prompt: "Implement Passport-based password login, logout, current-user,
+// and signup endpoints using the existing Prisma user model."
+// Modifications: Added CSRF checks, password validation, login tracking,
+// and instructor/administrator authorization middleware.
+// Reason: Support authenticated instructor and administrator workflows.
+// Scope: Password authentication and authorization sections.
+
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { Request, RequestHandler, Router } from "express";
 import { Prisma } from "@prisma/client";
