@@ -36,6 +36,7 @@ test("course offering dropdown APIs", async () => {
     assert(terms.every((t: { starts_on: string }) => !Number.isNaN(Date.parse(t.starts_on))));
     const books = (await get("/book-instances")).data;
     assert(Array.isArray(books));
+    assert(books.every((book: { created_at: string | null }) => book.created_at === null || !Number.isNaN(Date.parse(book.created_at))));
     const lms = (await get("/lms-instances")).data;
     assert(lms.some((l: { url: string }) => l.url === "https://seed-canvas.example.invalid"));
     for (const row of lms) {

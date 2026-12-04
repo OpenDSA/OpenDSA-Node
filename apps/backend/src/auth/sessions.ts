@@ -1,3 +1,15 @@
+// AI-ASSISTED
+// Date: 11-04-2026
+// Developer: Sunjeet Nakkala
+// Model: gpt-oss-120b
+// Prompt: "Replace in-memory login sessions with encrypted iron-session
+// cookies that survive backend restarts and support Discovery deployment."
+// Modifications: Added an eight-hour lifetime, session-secret validation,
+// expiry checks, and production cookie/proxy configuration.
+// Reason: Support persistent browser login across backend restarts.
+// Scope: Initial website session implementation; subsequent LTI cookie
+// and session changes include work by other contributors.
+
 import { randomBytes } from "node:crypto";
 import { RequestHandler } from "express";
 import { getIronSession, IronSession } from "iron-session";

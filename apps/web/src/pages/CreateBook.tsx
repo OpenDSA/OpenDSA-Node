@@ -1,3 +1,18 @@
+// AI-ASSISTED
+// Date: 11-24-2026
+// Developer: Sunjeet Nakkala
+// Model: gpt-oss-120b
+// Prompt: "Build a React book-configuration editor matching the legacy
+// workflow, with configuration loading, settings, and drag-and-drop modules."
+// Modifications: Added reference/saved/file loading, chapter controls,
+// global and exercise settings, save/update/download actions, collapsed
+// chapters, upload validation, and clearer drag instructions.
+// Reason: Let instructors author reusable book configurations visually.
+// Scope: Book-editor implementation and supporting book-builder components;
+// the earlier placeholder page was created by another contributor.
+
+import { bookOptionLabel } from "../utils/book-label";
+import { readBookConfigFile } from "../book-builder/upload";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "../auth/api";
@@ -8,7 +23,7 @@ import BookSettings from "../book-builder/BookSettings";
 import ModuleTree from "../book-builder/ModuleTree";
 import { moduleModified } from "../book-builder/tree";
 
-type SavedBook = { id: number; title: string; course_offering: { label: string } | null };
+type SavedBook = { id: number; title: string; created_at: string | null; course_offering: { label: string } | null };
 type DragItem = { type: "module"; path: string; from: string | null } | { type: "chapter"; id: string };
 const mime = "application/x-opendsa-book-item";
 export default function CreateBook() {
@@ -100,9 +115,7 @@ export default function CreateBook() {
     try {
       if (source === "file") {
         if (!file) return;
-        if (file.size > 10 * 1024 * 1024) throw new Error("Choose a JSON file smaller than 10 MB.");
-        let json: unknown;
-        try { json = JSON.parse(await file.text()); } catch { throw new Error("The selected file is not valid JSON."); }
+        const json = await readBookConfigFile(file);
         replace(json);
       } else if (source === "reference") {
         if (!reference) return;
@@ -208,7 +221,7 @@ export default function CreateBook() {
       {referenceError && <p role="alert" className="builder-warning">{referenceError}</p>}
       <span className="builder-load-or">- OR -</span>
       <label htmlFor="saved-book">Select Your Configuration</label><select id="saved-book" value={bookId} onChange={event => setBookId(event.target.value)}><option value="">Select a book</option>
-        {books.map(book => <option key={book.id} value={book.id}>{book.title} (#{book.id}{book.course_offering ? `, ${book.course_offering.label}` : ""})</option>)}</select>
+        {books.map(book => <option key={book.id} value={book.id}>{bookOptionLabel(book)} (#{book.id}{book.course_offering ? `, ${book.course_offering.label}` : ""})</option>)}</select>
       <button type="button" disabled={!bookId} onClick={() => load("saved")}>Load</button>
       <span className="builder-load-or">- OR -</span>
       <label htmlFor="book-json">Select Configuration File</label><input id="book-json" type="file" accept=".json,application/json" onChange={event => setConfigFile(event.target.files?.[0] ?? null)} />

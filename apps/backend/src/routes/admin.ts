@@ -1,3 +1,14 @@
+// AI-ASSISTED
+// Date: 11-11-2026
+// Developer: Sunjeet Nakkala
+// Model: gpt-oss-120b
+// Prompt: "Connect the React-admin dashboard to Express endpoints
+// for viewing and managing the existing Prisma database records."
+// Modifications: Added administrator checks, validated create/edit requests,
+// sorting and pagination, related-record responses, and confirmed deletion.
+// Reason: Replace placeholder dashboard data with working management tools.
+// Scope: Sunjeet's administrative API additions.
+
 import { deletableAdminResources, deleteAdminRecord, previewAdminDeletion } from "../services/delete-admin-record";
 import { Router, type Request } from "express";
 import { requireAuthentication, requireAdministrator, requireCsrf } from "../auth";

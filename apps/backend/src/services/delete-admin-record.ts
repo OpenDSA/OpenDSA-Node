@@ -1,3 +1,14 @@
+// AI-ASSISTED
+// Date: 11-28-2026
+// Developer: Sunjeet Nakkala
+// Model: gpt-oss-120b
+// Prompt: "Implement administrator deletion using the Rails association
+// and foreign-key behavior, with transactional cleanup and dependency checks."
+// Modifications: Protected built-in roles, blocked constrained references,
+// reused offering/book deletion services, and matched legacy user deletion.
+// Reason: Remove records consistently without partially deleting hierarchies.
+// Related files: delete-book.ts, delete-offering.ts, and deletion tests.
+
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { AdminRecordError } from "./admin-records";

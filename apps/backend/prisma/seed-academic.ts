@@ -1,3 +1,13 @@
+// AI-ASSISTED
+// Date: 10-23-2026
+// Developer: Sunjeet Nakkala
+// Model: gpt-oss-120b
+// Prompt: "Create a Prisma seed script with organizations, courses,
+// terms, instructors, students, and enrollments for local development."
+// Modifications: Added relationship verification, reusable seed records,
+// development-environment restrictions, and optional staff passwords.
+// Reason: Provide consistent sample data for testing database workflows.
+
 import { ensureBuiltinCourseRole } from "../src/services/course-roles";
 import assert from "node:assert/strict";
 import { hashPassword } from "../src/auth/passwords";
