@@ -2,6 +2,13 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { expandBookConfig, Simple2FullError } from "../course_creation/compile-config";
 
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
 // ============================================================================
 // Book Config Import / Persistence
 // ============================================================================

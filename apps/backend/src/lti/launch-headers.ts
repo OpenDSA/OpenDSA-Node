@@ -1,5 +1,12 @@
 import type { Response } from "express";
 
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
 /**
  * Allow the launch document to be embedded by its LMS. Express does not set
  * X-Frame-Options by default, but removing it here keeps a future helmet/CSP

@@ -2,6 +2,14 @@ import path from "node:path";
 import { getCompileConfig } from "../course_creation/config";
 import type { LtiLaunchContext } from "./types";
 
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
+
 export class LaunchRenderError extends Error {
   constructor(public readonly status: number, message: string) {
     super(message);

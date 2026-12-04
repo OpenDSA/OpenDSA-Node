@@ -2,6 +2,18 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { getOrCreateModuleProgress, isProficientDate } from "./module-progress";
 
+/**
+ * Collection of endpoints which:
+ *  Accept exercise attempt reporting from JSAV exercises and persist progress in database
+ *  Fetch exercise attempt procress for instructor or exercise tracking from frontend
+ */
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
 type Body = Record<string, unknown>;
 
 const PROGRESS_DEFAULTS = {
@@ -217,9 +229,8 @@ async function updateModuleScore(args: {
 }
 
 /**
- * Apply a score reported by an external LTI tool (for example CodeWorkout).
- * The external outcome is a normalized 0..1 score, while exercise progress
- * stores 0..100 like the Rails implementation.
+ * Apply a score reported by an external LTI tool (CodeWorkout).
+ * The external outcome is 0..1, while exercise progress in database stores 0..100 like Rails.
  */
 export async function applyExternalExerciseScore(args: {
   userId: number;

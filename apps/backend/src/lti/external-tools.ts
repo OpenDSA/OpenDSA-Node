@@ -7,6 +7,19 @@ import { applyExternalExerciseScore } from "./exercise-progress";
 import { sendModuleScore } from "./grade-passback";
 import { resolveLaunchSession } from "./launch-session";
 
+
+/**
+ * LTI 1.1 Consumer logic to recieve outcomeResponses from embedded tools and pass them
+ * through as exercise scores
+ */
+
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
 export const externalToolRouter = Router();
 
 const hashFunction = (baseString: string, key: string) =>
@@ -35,6 +48,7 @@ function escapeXml(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
+// Mirrors Rails behavior
 function hiddenForm(fields: Record<string, string>, action: string): string {
   const inputs = Object.entries(fields)
     .map(([name, value]) =>

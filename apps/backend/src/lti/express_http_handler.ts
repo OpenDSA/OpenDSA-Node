@@ -9,6 +9,14 @@ import {
   type RouteHandler,
 } from "ltijs";
 
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
+
 /**
  * ltijs' request shape extended with the original Express request, so launch
  * handlers can share the app's iron-session/passport login with LTI 1.1.

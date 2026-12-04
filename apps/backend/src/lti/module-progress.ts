@@ -12,6 +12,14 @@ export interface ModuleProgressArgs {
   lisResultSourcedid?: string | null;
 }
 
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
+
 /**
  * Mirror of Rails OdsaModuleProgress.get_progress().
  *

@@ -1,6 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../db";
 
+/**
+ * Functions for persisting user clickstream and time spent on exercises
+ */
+
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
+
 type Body = Record<string, unknown>;
 
 function integer(value: unknown, fallback = 0): number {

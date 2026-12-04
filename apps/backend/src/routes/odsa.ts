@@ -5,6 +5,19 @@ import { sendModuleScore } from "../lti/grade-passback";
 import { resolveLaunchSession } from "../lti/launch-session";
 import { recordUserInteractions, recordUserTimeTracking } from "../lti/telemetry";
 
+/**
+ * Routing for exercise attempts and course progress fetching
+ * "odsa_" named routes MUST keep their paths, as JSAV code directly references them
+ */
+
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
+
 export const odsaRouter = Router();
 
 function fail(res: Response, status: number, message: string) {

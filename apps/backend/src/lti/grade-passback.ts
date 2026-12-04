@@ -3,12 +3,27 @@ import type { LmsInstances, OdsaModuleProgresses } from "@prisma/client";
 import { prisma } from "../db";
 import { ltiProvider } from "./provider";
 
+
+/**
+ * Logic for sending module scores to canvas from moduleProgress in the database to
+ * either 1.1 or 1.3.
+ * SendModuleScore sends scores abstractly to either LTI source
+ */
+
+
+/**
+ * AI ASSISTED
+ * Developed iteratively over an agentic context using DeepSeekV4.1-Flash
+ * AI written code modified, adjusted, and reviewed throughout
+ */
+
 export interface PassbackResult {
   attempted: boolean;
   sent: boolean;
   protocol?: "1.1" | "1.3";
   reason?: string;
 }
+
 
 async function lmsInstanceFor(
   lmsInstanceId: number | null,
@@ -53,10 +68,6 @@ async function sendLti13(
   const lineItemId = moduleProgress.lis_outcome_service_url!;
   const userId = moduleProgress.lis_result_sourcedid!;
   try {
-    // Do not call getLineItemById here. That requires the optional
-    // lineitem.readonly AGS scope. The score maximum is the same points total
-    // used to create the Canvas assignment, and submitScore only needs the
-    // score scope.
     await context.grading.submitScore(lineItemId, {
       userId,
       scoreGiven: moduleProgress.highest_score * args.scoreMaximum,

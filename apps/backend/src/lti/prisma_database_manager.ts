@@ -12,6 +12,20 @@ import {
 } from "ltijs";
 import { prisma } from "../db";
 
+
+
+
+/**
+ * AI ASSISTED
+ * 
+ * Created using DeepSeekV4.1 Flash in an agentic session
+ * Gave context of ltijs documentation, current prisma schema
+ * Asked to create a databaseManager adapter for prisma
+ * 
+ */
+
+
+
 const NONCE_TTL_MS = 10 * 60 * 1000;
 
 /**
