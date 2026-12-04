@@ -1,3 +1,25 @@
+/*
+ * AI-ASSISTED
+ * Date: October – November 2026 (multiple sessions)
+ * Developer: Gaurav Maharjan
+ * Model: ChatGPT (exact model version unknown)
+ * Prompt (paraphrased): Multiple prompts were used throughout
+ * the development process to assist with individual sections of
+ * the CSS rather than generating the entire stylesheet at once.
+ * Although the exact wording of each prompt is no longer
+ * remembered, the general objective was to generate CSS styling
+ * for the new React frontend based on the existing legacy
+ * OpenDSA UI, including the navigation bar, footer, page layouts,
+ * form elements, and color scheme.
+ *
+ * Modifications: Adjusted colors, spacing, component layouts,
+ * navigation styling, and hover effects to better match the
+ * legacy OpenDSA interface and our frontend implementation.
+ *
+ * Reason: To maintain visual consistency with the original
+ * OpenDSA application while transitioning to the new React frontend.
+ */
+
 /* Main website styling */
 * {
   box-sizing: border-box;
