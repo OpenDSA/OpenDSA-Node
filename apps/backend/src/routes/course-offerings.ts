@@ -73,10 +73,16 @@ courseOfferingsRouter.post("/course-offerings/:id/generate", requireAuthenticati
       const bookUrl = `${context.bookPublicBaseUrl.replace(/\/+$/, "")}/${result.buildPath.split("/").map(encodeURIComponent).join("/")}/html/index.html`;
       res.json({ data: { id: offering.id, inst_book_id: offering.inst_books[0].id, book_url: bookUrl }, generation: { status: "succeeded" } });
     } catch (error) {
+      console.error(
+        `[course-offerings] generation failed for offering ${offering.id} ` +
+        `(book ${offering.inst_books[0].id}, user ${req.user!.id})`,
+        error
+      );
       const result = courseOfferingError(error);
       res.status(result.status === 409 ? 409 : 502).json({ error: result.status === 409 ? result.error : "Generation failed; the saved offering and book are retained." });
     }
   } catch (error) {
+    console.error("[course-offerings] generation request failed", error);
     const result = courseOfferingError(error);
     res.status(result.status).json({ error: result.error });
   }

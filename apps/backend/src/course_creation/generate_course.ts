@@ -91,8 +91,10 @@ async function generateCourseUnlocked(
     );
   }
 
-  const { consumer_key: consumerKey, consumer_secret: consumerSecret } =
-    userLmsAccess;
+  const consumerKey =
+    userLmsAccess.consumer_key ?? lmsInstance.consumer_key;
+  const consumerSecret =
+    userLmsAccess.consumer_secret ?? lmsInstance.consumer_secret;
   if (!input.canvasContentOnly && (!consumerKey || !consumerSecret)) {
     throw new Error(
       `LmsAccess for user_id=${user.id}, lms_instance_id=${lmsInstance.id} is missing consumer_key/consumer_secret`
